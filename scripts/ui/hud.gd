@@ -182,24 +182,29 @@ func _update_player_vitals() -> void:
 	# Crosshair visibility
 	_crosshair_box.visible = _player.is_alive and not _player.is_consuming and not _match_over_visible
 
-	# Health bar
+	# Health bar (scales to custom Starting Health from Main Menu Gameplay Settings)
 	var hp := int(ceilf(_player.health))
 	_health_label.text = "+ %d HP" % hp
+	_health_bar.max_value = _player.max_health
 	_health_bar.value = _player.health
-	if hp > 60:
+	var hp_ratio := _player.health / maxf(1.0, _player.max_health)
+	if hp_ratio > 0.60:
 		_health_label.modulate = Color(0.55, 0.92, 0.52)
-	elif hp > 30:
+	elif hp_ratio > 0.30:
 		_health_label.modulate = Color(0.96, 0.76, 0.28)
 	else:
 		_health_label.modulate = Color(0.98, 0.28, 0.24)
 
-	# Consumables inventory
-	_consumables_label.text = "[3/C] CIGS: %d/%d    [4/V] VODKA: %d/%d" % [
-		_player.cigarettes_count,
-		GameConfig.MAX_CIGARETTES,
-		_player.vodka_count,
-		GameConfig.MAX_VODKA,
-	]
+	# Single healing item slot (either Cigarette OR Vodka, bound to one key)
+	var heal_key := GameState.get_action_bind_label("use_consumable")
+	if _player.has_consumable:
+		var c_data := GameState.get_consumable(_player.held_consumable_id)
+		var effect_txt := "+25 HP" if _player.held_consumable_id == GameConfig.ConsumableId.CIGARETTE else "FULL HEAL"
+		_consumables_label.text = "[%s] HEAL: %s (%s)" % [heal_key, c_data.display_name.to_upper(), effect_txt]
+		_consumables_label.modulate = c_data.pickup_color.lightened(0.25)
+	else:
+		_consumables_label.text = "[%s] HEAL: EMPTY" % heal_key
+		_consumables_label.modulate = Color(0.68, 0.70, 0.68)
 
 	# Active weapon & ammo
 	var w_data := _player.get_active_weapon_data()
@@ -215,7 +220,12 @@ func _update_player_vitals() -> void:
 	var primary_txt := "EMPTY"
 	if _player.has_primary:
 		primary_txt = "%s (%d)" % [GameState.get_weapon(_player.primary_weapon_id).short_name, _player.get_primary_total_ammo()]
-	_slots_label.text = "[1] %s   |   [2] %s" % [melee_name, primary_txt]
+	_slots_label.text = "[%s] %s   |   [%s] %s" % [
+		GameState.get_action_bind_label("slot_melee"),
+		melee_name,
+		GameState.get_action_bind_label("slot_primary"),
+		primary_txt,
+	]
 
 	# Interact / Swap prompt
 	var prompt := _player.get_interact_prompt()
@@ -224,12 +234,13 @@ func _update_player_vitals() -> void:
 
 	# Consumable usage progress bar
 	if _player.is_consuming:
+		var fire_key := GameState.get_action_bind_label("fire")
 		_consume_panel.visible = true
 		if _player.consuming_id == GameConfig.ConsumableId.VODKA:
-			_consume_title.text = "CHUGGING VODKA (+100 HP) - VULNERABLE! [LMB TO CANCEL]"
+			_consume_title.text = "CHUGGING VODKA (FULL HEAL) - VULNERABLE! [%s TO CANCEL]" % fire_key
 			_consume_title.modulate = Color(0.55, 0.90, 1.0)
 		else:
-			_consume_title.text = "SMOKING CIGARETTE (+25 HP)... [LMB TO CANCEL]"
+			_consume_title.text = "SMOKING CIGARETTE (+25 HP)... [%s TO CANCEL]" % fire_key
 			_consume_title.modulate = Color(1.0, 0.72, 0.40)
 		_consume_bar.value = _player.get_consumable_progress() * 100.0
 	else:
@@ -310,7 +321,8 @@ func _build_hud_layout() -> void:
 	_timer_label = Label.new()
 	_timer_label.text = "03:00"
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer_label.add_theme_font_size_override("font_size", 26)
+	_timer_label.add_theme_font_override("font", GameState.get_mono_font())
+	_timer_label.add_theme_font_size_override("font_size", 28)
 	top_vbox.add_child(_timer_label)
 
 	_mode_strip_label = Label.new()
@@ -416,7 +428,8 @@ func _build_hud_layout() -> void:
 	_banner_panel.add_child(b_vbox)
 	_banner_title = Label.new()
 	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_title.add_theme_font_size_override("font_size", 24)
+	_banner_title.add_theme_font_override("font", GameState.get_title_font())
+	_banner_title.add_theme_font_size_override("font_size", 28)
 	_banner_title.modulate = Color(1.0, 0.84, 0.36)
 	b_vbox.add_child(_banner_title)
 	_banner_sub = Label.new()
@@ -450,7 +463,8 @@ func _build_hud_layout() -> void:
 	bl_panel.add_child(bl_vbox)
 	_health_label = Label.new()
 	_health_label.text = "+ 100 HP"
-	_health_label.add_theme_font_size_override("font_size", 24)
+	_health_label.add_theme_font_override("font", GameState.get_mono_font())
+	_health_label.add_theme_font_size_override("font_size", 26)
 	bl_vbox.add_child(_health_label)
 
 	_health_bar = ProgressBar.new()
@@ -461,7 +475,7 @@ func _build_hud_layout() -> void:
 	bl_vbox.add_child(_health_bar)
 
 	_consumables_label = Label.new()
-	_consumables_label.text = "[3/C] CIGS: 0/2    [4/V] VODKA: 0/1"
+	_consumables_label.text = "[C] HEAL: EMPTY"
 	_consumables_label.add_theme_font_size_override("font_size", 13)
 	_consumables_label.modulate = Color(0.86, 0.84, 0.78)
 	bl_vbox.add_child(_consumables_label)
@@ -487,6 +501,7 @@ func _build_hud_layout() -> void:
 	_ammo_label = Label.new()
 	_ammo_label.text = "MELEE"
 	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ammo_label.add_theme_font_override("font", GameState.get_mono_font())
 	_ammo_label.add_theme_font_size_override("font_size", 28)
 	br_vbox.add_child(_ammo_label)
 
@@ -514,7 +529,8 @@ func _build_hud_layout() -> void:
 
 	_scoreboard_title = Label.new()
 	_scoreboard_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_scoreboard_title.add_theme_font_size_override("font_size", 22)
+	_scoreboard_title.add_theme_font_override("font", GameState.get_title_font())
+	_scoreboard_title.add_theme_font_size_override("font_size", 26)
 	_scoreboard_title.modulate = Color(1.0, 0.82, 0.34)
 	sb_vbox.add_child(_scoreboard_title)
 

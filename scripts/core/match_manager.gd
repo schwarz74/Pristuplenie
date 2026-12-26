@@ -1,10 +1,9 @@
 class_name MatchManager
 extends Node3D
-## Core match controller for Pristuplenie.
-## Loads the selected map, spawns 8 combatants (1 human + 7 AI bots),
-## enforces Free For All (10s respawn, kill points, timer end) and
-## Team Deathmatch (4v4 Cops vs Gopniks, no respawn per round, elimination/draw),
-## and coordinates the PS2 post-process filter, HUD, and Pause Menu.
+## Core match controller for Pristuplenie (Offline Solo + LAN Multiplayer).
+## Loads the selected map, builds combatants (local Player, remote LAN players,
+## and AI Bots), runs authoritative FFA / TDM rules on the Host, and synchronizes
+## snapshots, shots, pickups, killfeeds, and round transitions to all LAN Clients.
 
 enum MatchPhase {
 	PLAYING,
@@ -18,6 +17,7 @@ var phase: MatchPhase = MatchPhase.PLAYING
 var current_map: MapBase = null
 var combatants: Array[Combatant] = []
 var human_player: PlayerController = null
+var _peer_to_combatant: Dictionary = {} # peer_id (int) -> Combatant
 
 # Timers & TDM round tracking
 var time_remaining: float = 0.0
@@ -28,6 +28,10 @@ var cop_round_wins: int = 0
 var match_result_title: String = ""
 var match_result_subtitle: String = ""
 
+# Network sync timers (20 Hz)
+var _net_tick_timer: float = 0.0
+const NET_TICK_INTERVAL: float = 0.05
+
 # UI & post-process references
 var hud: GameHUD = null
 var pause_menu: PauseMenu = null
@@ -37,11 +41,20 @@ var _is_paused: bool = false
 
 func _ready() -> void:
 	mode = GameState.selected_mode
+	MusicPlayer.play_track(GameState.selected_map_id)
 	_setup_ps2_overlay()
 	_setup_ui()
 	_load_selected_map()
 	_spawn_lobby_combatants()
-	_start_match()
+	NetworkManager.disconnected_from_server.connect(_on_lan_disconnected)
+
+	if NetworkManager.is_host():
+		_start_match()
+	else:
+		# LAN Client waits briefly for Host's initial snapshot & spawns
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		hud.show_banner("JOINED LAN MATCH", "Syncing with Host...", 2.2)
+		_rpc_client_ready.rpc_id(1)
 
 
 func _setup_ps2_overlay() -> void:
@@ -85,7 +98,6 @@ func _setup_ui() -> void:
 	pause_menu.resume_requested.connect(_on_resume_game)
 	pause_menu.restart_requested.connect(_on_restart_match)
 	pause_menu.main_menu_requested.connect(_on_return_to_menu)
-	pause_menu.ps2_filter_toggled.connect(_on_ps2_filter_toggled)
 
 
 func _load_selected_map() -> void:
@@ -99,60 +111,118 @@ func _load_selected_map() -> void:
 	current_map.name = "LoadedMap"
 	add_child(current_map)
 
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		for p: PickupItem in current_map.active_pickups:
+			p.state_changed.connect(_on_pickup_state_changed)
+
 
 func _spawn_lobby_combatants() -> void:
 	combatants.clear()
+	_peer_to_combatant.clear()
 	var container := Node3D.new()
 	container.name = "Combatants"
 	add_child(container)
 
-	var gopnik_names := GameConfig.GOPNIK_NAMES.duplicate()
-	var cop_names := GameConfig.COP_NAMES.duplicate()
-	gopnik_names.shuffle()
-	cop_names.shuffle()
+	# Build deterministic human peer entries sorted by peer_id so Host & Clients match 1:1
+	var human_entries: Array[Dictionary] = []
+	if NetworkManager.is_online():
+		var peer_ids: Array = NetworkManager.lobby_players.keys()
+		peer_ids.sort()
+		for pid_v: Variant in peer_ids:
+			var pid := int(pid_v)
+			var info: Dictionary = NetworkManager.lobby_players[pid]
+			human_entries.append({
+				"peer_id": pid,
+				"name": str(info.get("name", "Player")),
+				"team": int(info.get("team", int(GameConfig.Team.GOPNIKS))),
+			})
+	else:
+		human_entries.append({
+			"peer_id": 1,
+			"name": GameState.player_name,
+			"team": int(GameState.player_team),
+		})
 
-	# 1. Human Player (slot 0)
-	human_player = PlayerController.new()
-	human_player.name = "HumanPlayer"
-	container.add_child(human_player)
-	var p_team := GameConfig.Team.GOPNIKS if mode == GameConfig.GameMode.FREE_FOR_ALL else GameState.player_team
-	human_player.setup(0, GameState.player_name, p_team, 0, true, mode)
-	combatants.append(human_player)
+	var local_peer_id := NetworkManager.get_local_peer_id()
+	var gopnik_count := 0
+	var cop_count := 0
+	var slot_id := 0
 
-	# 2. 7 AI Bots (total = 8 players)
-	var gopnik_count := 1 if p_team == GameConfig.Team.GOPNIKS else 0
-	var cop_count := 1 if p_team == GameConfig.Team.COPS else 0
+	# 1. Spawn all human players (local PlayerController + LAN RemoteCombatants)
+	for entry: Dictionary in human_entries:
+		var pid := int(entry["peer_id"])
+		var p_name := str(entry["name"])
+		var p_team: GameConfig.Team
+		if mode == GameConfig.GameMode.FREE_FOR_ALL:
+			p_team = GameConfig.Team.GOPNIKS
+		else:
+			p_team = int(entry["team"]) as GameConfig.Team
+			if p_team == GameConfig.Team.GOPNIKS:
+				gopnik_count += 1
+			else:
+				cop_count += 1
 
-	for i in range(1, GameConfig.MAX_PLAYERS):
-		var bot := BotController.new()
-		bot.name = "Bot_%d" % i
-		container.add_child(bot)
+		var is_local := (pid == local_peer_id)
+		var c: Combatant
+		if is_local:
+			human_player = PlayerController.new()
+			human_player.set_match_bridge(self)
+			c = human_player
+		else:
+			c = RemoteCombatant.new()
 
+		c.name = "Combatant_%d" % slot_id
+		container.add_child(c)
+		c.setup(slot_id, p_name, p_team, slot_id, is_local, mode, pid)
+		combatants.append(c)
+		_peer_to_combatant[pid] = c
+		slot_id += 1
+
+	# 2. Fill remaining slots up to GameState.max_players with AI Bots (if enabled)
+	var target_total := GameState.max_players if (not NetworkManager.is_online() or GameState.fill_empty_slots_with_bots) else human_entries.size()
+	var half_team := maxi(1, int(ceilf(float(target_total) * 0.5)))
+
+	while slot_id < target_total:
 		var bot_team: GameConfig.Team
 		var bot_name: String
 		if mode == GameConfig.GameMode.FREE_FOR_ALL:
 			bot_team = GameConfig.Team.GOPNIKS
-			bot_name = gopnik_names[(i - 1) % gopnik_names.size()]
+			bot_name = GameConfig.GOPNIK_NAMES[slot_id % GameConfig.GOPNIK_NAMES.size()]
 		else:
-			if gopnik_count < 4:
+			if gopnik_count < half_team:
 				bot_team = GameConfig.Team.GOPNIKS
-				bot_name = gopnik_names[gopnik_count % gopnik_names.size()]
+				bot_name = GameConfig.GOPNIK_NAMES[gopnik_count % GameConfig.GOPNIK_NAMES.size()]
 				gopnik_count += 1
 			else:
 				bot_team = GameConfig.Team.COPS
-				bot_name = cop_names[cop_count % cop_names.size()]
+				bot_name = GameConfig.COP_NAMES[cop_count % GameConfig.COP_NAMES.size()]
 				cop_count += 1
 
-		bot.setup(i, bot_name, bot_team, i, false, mode)
-		combatants.append(bot)
+		var c: Combatant
+		if NetworkManager.is_host():
+			c = BotController.new()
+		else:
+			c = RemoteCombatant.new()
+
+		c.name = "Combatant_%d" % slot_id
+		container.add_child(c)
+		c.setup(slot_id, bot_name, bot_team, slot_id, false, mode, 0)
+		combatants.append(c)
+		slot_id += 1
 
 	# Wire combatant references & signals
-	human_player.set_combatants_list(combatants)
-	human_player.hit_confirmed.connect(_on_player_hit_confirmed)
-	human_player.status_message.connect(_on_player_status_message)
+	if human_player != null:
+		human_player.set_combatants_list(combatants)
+		human_player.hit_confirmed.connect(_on_local_hit_confirmed)
+		human_player.status_message.connect(_on_player_status_message)
 
 	for c: Combatant in combatants:
-		c.died.connect(_on_combatant_died)
+		if NetworkManager.is_host():
+			c.died.connect(_on_combatant_died)
+			c.shot_visualized.connect(_on_combatant_shot_visualized)
+			if c.owner_peer_id > 1:
+				c.hit_confirmed.connect(_on_remote_peer_hit_confirmed.bind(c.owner_peer_id))
+				c.status_message.connect(_on_remote_peer_status_msg.bind(c.owner_peer_id))
 		if c is BotController:
 			(c as BotController).configure_ai(current_map, combatants, current_map.active_pickups)
 
@@ -178,13 +248,13 @@ func _start_round() -> void:
 	current_map.reset_pickups_for_round()
 
 	if mode == GameConfig.GameMode.FREE_FOR_ALL:
-		time_remaining = GameConfig.FFA_MATCH_DURATION
+		time_remaining = GameState.ffa_match_duration
 		for i in range(combatants.size()):
 			var sp := current_map.get_spawn_transform(GameConfig.Team.NONE, i)
 			combatants[i].spawn_at(sp.origin, sp.basis.get_euler().y)
-		hud.show_banner("FREE FOR ALL - FIGHT!", "Most kills when timer ends wins!", 3.2)
+		_broadcast_banner("FREE FOR ALL - FIGHT!", "Most kills when timer ends wins!", 3.2)
 	else:
-		time_remaining = GameConfig.TDM_ROUND_DURATION
+		time_remaining = GameState.tdm_round_duration
 		var g_slot := 0
 		var c_slot := 0
 		for c: Combatant in combatants:
@@ -196,9 +266,13 @@ func _start_round() -> void:
 				sp = current_map.get_spawn_transform(GameConfig.Team.COPS, c_slot)
 				c_slot += 1
 			c.spawn_at(sp.origin, sp.basis.get_euler().y)
-		hud.show_banner("ROUND %d - FIGHT!" % current_round, "Eliminate the enemy team! No respawns.", 3.2)
+		_broadcast_banner("ROUND %d - FIGHT!" % current_round, "Eliminate the enemy team! No respawns.", 3.2)
 
 	AudioSynth.play_2d("round_horn", -5.0, 0.02)
+	_sync_all_pickups_to_clients()
+	if NetworkManager.is_online():
+		_rpc_sync_round_info.rpc(current_round, gopnik_round_wins, cop_round_wins, int(phase))
+		_broadcast_world_snapshot()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -210,13 +284,26 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_paused:
+	# Network tick (20 Hz)
+	if NetworkManager.is_online():
+		_net_tick_timer += delta
+		if _net_tick_timer >= NET_TICK_INTERVAL:
+			_net_tick_timer = 0.0
+			if NetworkManager.is_host():
+				_broadcast_world_snapshot()
+			elif human_player != null and human_player.is_alive:
+				_rpc_client_pose.rpc_id(1, human_player.global_position, human_player.rotation.y, human_player.is_crouching)
+
+	if _is_paused and not NetworkManager.is_online():
+		return
+
+	if not NetworkManager.is_host():
 		return
 
 	if phase == MatchPhase.PLAYING:
 		time_remaining = maxf(0.0, time_remaining - delta)
 
-		# FFA 10-second respawn handling
+		# FFA respawn handling (uses Main Menu Gameplay Settings value)
 		if mode == GameConfig.GameMode.FREE_FOR_ALL:
 			for c: Combatant in combatants:
 				if not c.is_alive and c.respawn_timer > 0.0:
@@ -224,8 +311,9 @@ func _process(delta: float) -> void:
 					if c.respawn_timer <= 0.0:
 						var sp := current_map.get_safest_ffa_spawn(combatants)
 						c.spawn_at(sp.origin, sp.basis.get_euler().y)
+						if NetworkManager.is_online() and c.owner_peer_id > 1:
+							_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y)
 
-		# Timer expiry check
 		if time_remaining <= 0.0:
 			if mode == GameConfig.GameMode.FREE_FOR_ALL:
 				_finish_ffa_match()
@@ -247,14 +335,15 @@ func _on_combatant_died(victim: Combatant, killer: Combatant, weapon_name: Strin
 	var killer_color := GameConfig.team_color(killer.team) if killer != null else Color.WHITE
 	var victim_color := GameConfig.team_color(victim.team)
 	hud.add_killfeed(killer_name, killer_color, weapon_name, victim.display_name, victim_color, is_headshot)
+	if NetworkManager.is_online():
+		_rpc_killfeed.rpc(killer_name, killer_color, weapon_name, victim.display_name, victim_color, is_headshot)
 
 	if phase != MatchPhase.PLAYING:
 		return
 
 	if mode == GameConfig.GameMode.FREE_FOR_ALL:
-		victim.respawn_timer = GameConfig.FFA_RESPAWN_TIME
+		victim.respawn_timer = GameState.ffa_respawn_time
 	else:
-		# TDM: No respawn during the round; check for full team elimination
 		var alive_gopniks := get_alive_count(GameConfig.Team.GOPNIKS)
 		var alive_cops := get_alive_count(GameConfig.Team.COPS)
 		if alive_gopniks <= 0 and alive_cops <= 0:
@@ -282,14 +371,16 @@ func _end_tdm_round(winning_team: GameConfig.Team) -> void:
 		banner_title = "RUSSIAN COPS WIN ROUND %d!" % current_round
 		banner_sub = "All Gopniks eliminated."
 
-	if gopnik_round_wins >= GameConfig.TDM_ROUNDS_TO_WIN:
+	if gopnik_round_wins >= GameState.tdm_rounds_to_win:
 		_finish_match("GOPNIKS WIN THE MATCH!", "Final Rounds: Gopniks %d - %d Cops" % [gopnik_round_wins, cop_round_wins])
-	elif cop_round_wins >= GameConfig.TDM_ROUNDS_TO_WIN:
+	elif cop_round_wins >= GameState.tdm_rounds_to_win:
 		_finish_match("RUSSIAN COPS WIN THE MATCH!", "Final Rounds: Cops %d - %d Gopniks" % [cop_round_wins, gopnik_round_wins])
 	else:
 		phase = MatchPhase.ROUND_OVER
 		round_transition_timer = GameConfig.TDM_ROUND_END_DELAY
-		hud.show_banner(banner_title, banner_sub, GameConfig.TDM_ROUND_END_DELAY)
+		_broadcast_banner(banner_title, banner_sub, GameConfig.TDM_ROUND_END_DELAY)
+		if NetworkManager.is_online():
+			_rpc_sync_round_info.rpc(current_round, gopnik_round_wins, cop_round_wins, int(phase))
 
 
 func _finish_ffa_match() -> void:
@@ -313,6 +404,8 @@ func _finish_match(title: String, subtitle: String) -> void:
 		human_player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.show_match_over(title, subtitle)
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_match_over.rpc(title, subtitle)
 
 
 func get_alive_count(team: GameConfig.Team) -> int:
@@ -333,9 +426,203 @@ func get_sorted_combatants() -> Array[Combatant]:
 	return copy
 
 
-func _on_player_hit_confirmed(_target: Combatant, is_headshot: bool, is_kill: bool) -> void:
+# ============================================================================
+# LAN CLIENT -> HOST BRIDGE & AUTHORITATIVE RPCs
+# ============================================================================
+
+func client_send_fire(aim_origin: Vector3, aim_dir: Vector3) -> void:
+	if NetworkManager.is_online() and not NetworkManager.is_host():
+		_rpc_client_fire.rpc_id(1, aim_origin, aim_dir)
+
+
+func client_send_action(action_name: String, arg: int) -> void:
+	if NetworkManager.is_online() and not NetworkManager.is_host():
+		_rpc_client_action.rpc_id(1, action_name, arg)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_ready() -> void:
+	if not NetworkManager.is_host():
+		return
+	var pid := multiplayer.get_remote_sender_id()
+	_sync_all_pickups_to_peer(pid)
+	_rpc_sync_round_info.rpc_id(pid, current_round, gopnik_round_wins, cop_round_wins, int(phase))
+	_broadcast_world_snapshot()
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_client_pose(pos: Vector3, yaw: float, crouching: bool) -> void:
+	if not NetworkManager.is_host():
+		return
+	var pid := multiplayer.get_remote_sender_id()
+	var c: Combatant = _peer_to_combatant.get(pid, null)
+	if c is RemoteCombatant and c.is_alive:
+		(c as RemoteCombatant).apply_client_pose(pos, yaw, crouching)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_fire(aim_origin: Vector3, aim_dir: Vector3) -> void:
+	if not NetworkManager.is_host():
+		return
+	var pid := multiplayer.get_remote_sender_id()
+	var c: Combatant = _peer_to_combatant.get(pid, null)
+	if c != null and c.is_alive:
+		c.try_fire(aim_origin, aim_dir.normalized())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_client_action(action_name: String, arg: int) -> void:
+	if not NetworkManager.is_host():
+		return
+	var pid := multiplayer.get_remote_sender_id()
+	var c: Combatant = _peer_to_combatant.get(pid, null)
+	if c == null or not c.is_alive:
+		return
+	match action_name:
+		"select_melee":
+			c.select_melee()
+		"select_primary":
+			c.select_primary()
+		"reload":
+			c.start_reload()
+		"use_consumable":
+			c.start_held_consumable()
+		"cancel_consume":
+			c.cancel_consumable()
+		"pickup_swap":
+			if arg >= 0 and arg < current_map.active_pickups.size():
+				var p := current_map.active_pickups[arg]
+				if p.global_position.distance_to(c.global_position) <= 3.5:
+					p.try_collect(c, true)
+
+
+func _broadcast_world_snapshot() -> void:
+	var states: Array = []
+	for c: Combatant in combatants:
+		states.append(c.serialize_snapshot())
+	_rpc_world_snapshot.rpc(states, time_remaining)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_world_snapshot(states: Array, server_time: float) -> void:
+	time_remaining = server_time
+	for s_v: Variant in states:
+		var s: Dictionary = s_v as Dictionary
+		var cid := int(s["id"])
+		if cid < 0 or cid >= combatants.size():
+			continue
+		var c := combatants[cid]
+		if c is PlayerController:
+			(c as PlayerController).apply_authoritative_self_snapshot(s)
+		elif c is RemoteCombatant:
+			(c as RemoteCombatant).apply_snapshot(s)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_force_respawn(pos: Vector3, yaw: float) -> void:
+	if human_player != null:
+		human_player.spawn_at(pos, yaw)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_round_info(r_num: int, g_wins: int, c_wins: int, phase_int: int) -> void:
+	current_round = r_num
+	gopnik_round_wins = g_wins
+	cop_round_wins = c_wins
+	phase = phase_int as MatchPhase
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_banner(title: String, sub: String, dur: float) -> void:
+	hud.show_banner(title, sub, dur)
+	AudioSynth.play_2d("round_horn", -5.0, 0.02)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_killfeed(k_name: String, k_col: Color, weapon: String, v_name: String, v_col: Color, hs: bool) -> void:
+	hud.add_killfeed(k_name, k_col, weapon, v_name, v_col, hs)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_match_over(title: String, subtitle: String) -> void:
+	phase = MatchPhase.MATCH_OVER
+	if human_player != null:
+		human_player.input_enabled = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.show_match_over(title, subtitle)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_hit_feedback(is_crit: bool) -> void:
+	AudioSynth.play_2d("headshot" if is_crit else "hitmarker", -2.0, 0.04)
+	hud.trigger_hitmarker(is_crit)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_toast(msg: String) -> void:
+	hud.show_status_toast(msg)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_sync_pickup(idx: int, available: bool, item_id: int) -> void:
+	if current_map != null and idx >= 0 and idx < current_map.active_pickups.size():
+		current_map.active_pickups[idx].apply_network_state(available, item_id)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_shot_fx(shooter_id: int, weapon_id_int: int, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray) -> void:
+	var w_data := GameState.get_weapon(weapon_id_int as GameConfig.WeaponId)
+	if human_player == null or shooter_id != human_player.combatant_id:
+		AudioSynth.play_3d(w_data.sound_key, start_pos, -2.0, 56.0)
+	for i in range(hit_positions.size()):
+		var hp := hit_positions[i]
+		var is_flesh := i < flesh_flags.size() and flesh_flags[i] == 1
+		if not w_data.is_melee:
+			TracerEffect.spawn_tracer(get_tree().current_scene, start_pos, hp, w_data.tracer_color)
+		TracerEffect.spawn_impact(get_tree().current_scene, hp, is_flesh)
+
+
+func _on_combatant_shot_visualized(shooter: Combatant, weapon_id: GameConfig.WeaponId, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray) -> void:
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_shot_fx.rpc(shooter.combatant_id, int(weapon_id), start_pos, hit_positions, flesh_flags)
+
+
+func _on_pickup_state_changed(idx: int, available: bool, item_id: int) -> void:
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_sync_pickup.rpc(idx, available, item_id)
+
+
+func _sync_all_pickups_to_clients() -> void:
+	if not NetworkManager.is_online() or not NetworkManager.is_host():
+		return
+	for p: PickupItem in current_map.active_pickups:
+		_rpc_sync_pickup.rpc(p.pickup_index, p.is_available(), p.get_current_item_id())
+
+
+func _sync_all_pickups_to_peer(peer_id: int) -> void:
+	for p: PickupItem in current_map.active_pickups:
+		_rpc_sync_pickup.rpc_id(peer_id, p.pickup_index, p.is_available(), p.get_current_item_id())
+
+
+func _broadcast_banner(title: String, sub: String, dur: float) -> void:
+	hud.show_banner(title, sub, dur)
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_banner.rpc(title, sub, dur)
+
+
+func _on_local_hit_confirmed(_target: Combatant, is_headshot: bool, is_kill: bool) -> void:
 	AudioSynth.play_2d("headshot" if (is_headshot or is_kill) else "hitmarker", -2.0, 0.04)
 	hud.trigger_hitmarker(is_headshot or is_kill)
+
+
+func _on_remote_peer_hit_confirmed(_target: Combatant, is_headshot: bool, is_kill: bool, peer_id: int) -> void:
+	if NetworkManager.is_online():
+		_rpc_hit_feedback.rpc_id(peer_id, is_headshot or is_kill)
+
+
+func _on_remote_peer_status_msg(msg: String, peer_id: int) -> void:
+	if NetworkManager.is_online():
+		_rpc_toast.rpc_id(peer_id, msg)
 
 
 func _on_player_status_message(msg: String) -> void:
@@ -344,7 +631,9 @@ func _on_player_status_message(msg: String) -> void:
 
 func _set_paused(paused: bool) -> void:
 	_is_paused = paused
-	get_tree().paused = paused
+	# Never freeze the SceneTree during live LAN matches!
+	if not NetworkManager.is_online():
+		get_tree().paused = paused
 	pause_menu.visible = paused
 	if human_player != null:
 		human_player.input_enabled = not paused
@@ -360,16 +649,21 @@ func _on_resume_game() -> void:
 
 func _on_restart_match() -> void:
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	if NetworkManager.is_online():
+		if NetworkManager.is_host():
+			NetworkManager.launch_lan_match()
+	else:
+		get_tree().reload_current_scene()
 
 
 func _on_return_to_menu() -> void:
 	get_tree().paused = false
+	NetworkManager.leave_lan()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
-func _on_ps2_filter_toggled(enabled: bool) -> void:
-	GameState.ps2_filter_enabled = enabled
-	if _ps2_rect != null and _ps2_rect.material is ShaderMaterial:
-		(_ps2_rect.material as ShaderMaterial).set_shader_parameter("enabled", enabled)
+func _on_lan_disconnected(_reason: String) -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")

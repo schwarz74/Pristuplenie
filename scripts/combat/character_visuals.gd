@@ -131,6 +131,7 @@ func build(team: GameConfig.Team, variant_idx: int, display_name: String, show_n
 		_nametag.text = display_name
 		_nametag.position = Vector3(0.0, 2.08, 0.0)
 		_nametag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_nametag.font = GameState.get_mono_font()
 		_nametag.font_size = 24
 		_nametag.pixel_size = 0.008
 		_nametag.outline_size = 6

@@ -14,7 +14,7 @@ enum AIState {
 var _state: AIState = AIState.PATROL
 var _map_ref: Node = null
 var _all_combatants_ref: Array[Combatant] = []
-var _all_pickups_ref: Array[Node] = []
+var _all_pickups_ref: Array[PickupItem] = []
 
 var _path: PackedVector3Array = PackedVector3Array()
 var _path_idx: int = 0
@@ -29,7 +29,7 @@ var _last_pos: Vector3 = Vector3.ZERO
 var _aim_error_rad: float = 0.055
 
 
-func configure_ai(map_node: Node, combatants: Array[Combatant], pickups: Array[Node]) -> void:
+func configure_ai(map_node: Node, combatants: Array[Combatant], pickups: Array[PickupItem]) -> void:
 	_map_ref = map_node
 	_all_combatants_ref = combatants
 	_all_pickups_ref = pickups
@@ -62,12 +62,8 @@ func _process_combatant(delta: float) -> void:
 			move_dir = _follow_path_dir()
 			speed *= 0.85
 			if not is_consuming:
-				if health <= 52.0 and vodka_count > 0:
-					start_consumable(GameConfig.ConsumableId.VODKA)
-				elif cigarettes_count > 0:
-					start_consumable(GameConfig.ConsumableId.CIGARETTE)
-				elif vodka_count > 0:
-					start_consumable(GameConfig.ConsumableId.VODKA)
+				if has_consumable:
+					start_held_consumable()
 				else:
 					_state = AIState.PATROL
 
@@ -171,9 +167,8 @@ func _evaluate_state() -> void:
 	# 1. Check for visible enemies
 	var seen_enemy := _find_visible_enemy(42.0)
 
-	# 2. Heal if hurt and holding consumables (and no enemy right in our face)
-	var has_heal := (cigarettes_count > 0 or vodka_count > 0)
-	if has_heal and health < 62.0 and (seen_enemy == null or global_position.distance_to(seen_enemy.global_position) > 12.0):
+	# 2. Heal if hurt and holding a consumable (and no enemy right in our face)
+	if has_consumable and health < max_health * 0.65 and (seen_enemy == null or global_position.distance_to(seen_enemy.global_position) > 12.0):
 		_state = AIState.HEAL
 		_pick_random_patrol_path()
 		return
@@ -200,8 +195,8 @@ func _evaluate_state() -> void:
 			_state = AIState.SEEK_PICKUP
 			return
 
-	# 5. Scavenge Cigarettes/Vodka if injured
-	if health < 72.0 and (cigarettes_count < GameConfig.MAX_CIGARETTES or vodka_count < GameConfig.MAX_VODKA):
+	# 5. Scavenge Cigarette or Vodka if injured and empty-handed
+	if health < max_health * 0.75 and not has_consumable:
 		var med := _find_nearest_pickup(false, 38.0)
 		if med != null:
 			_target_pickup = med

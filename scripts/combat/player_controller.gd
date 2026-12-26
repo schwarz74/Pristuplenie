@@ -1,8 +1,8 @@
 class_name PlayerController
 extends Combatant
 ## Human first-person FPS controller.
-## Handles mouse look, snappy movement, weapon viewmodel feedback, pickup swap prompts,
-## and spectator camera cycling while waiting for respawn or round end.
+## Works seamlessly in offline solo, LAN Host, and LAN Client modes (routing
+## authoritative combat/inventory requests to MatchManager when running as a LAN client).
 
 var head: Node3D
 var camera: Camera3D
@@ -12,9 +12,11 @@ var _pitch: float = 0.0
 var _recoil_pitch_recover: float = 0.0
 var _damage_vignette: float = 0.0
 var _vodka_wobble: float = 0.0
-var _nearby_weapon_pickup: Node = null
+var _nearby_pickup: PickupItem = null
 var _spectate_target: Combatant = null
 var _all_combatants_ref: Array[Combatant] = []
+var _match_bridge: Node = null
+var _net_consume_progress: float = 0.0
 var input_enabled: bool = true
 
 
@@ -29,7 +31,7 @@ func _ready() -> void:
 	camera.name = "Camera3D"
 	camera.fov = 82.0
 	camera.near = 0.04
-	camera.far = 220.0
+	camera.far = 260.0
 	camera.current = true
 	head.add_child(camera)
 
@@ -42,25 +44,86 @@ func set_combatants_list(list: Array[Combatant]) -> void:
 	_all_combatants_ref = list
 
 
-func set_nearby_weapon_pickup(pickup_node: Node) -> void:
-	_nearby_weapon_pickup = pickup_node
+func set_match_bridge(mgr: Node) -> void:
+	_match_bridge = mgr
 
 
-func clear_nearby_weapon_pickup(pickup_node: Node) -> void:
-	if _nearby_weapon_pickup == pickup_node:
-		_nearby_weapon_pickup = null
+func set_nearby_pickup(pickup_node: PickupItem) -> void:
+	_nearby_pickup = pickup_node
+
+
+func clear_nearby_pickup(pickup_node: PickupItem) -> void:
+	if _nearby_pickup == pickup_node:
+		_nearby_pickup = null
 
 
 func get_interact_prompt() -> String:
-	if not is_alive or _nearby_weapon_pickup == null or not is_instance_valid(_nearby_weapon_pickup):
+	if not is_alive or _nearby_pickup == null or not is_instance_valid(_nearby_pickup):
 		return ""
-	if not _nearby_weapon_pickup.has_method("get_prompt_text"):
-		return ""
-	return _nearby_weapon_pickup.call("get_prompt_text", self)
+	return _nearby_pickup.get_prompt_text(self)
 
 
 func get_damage_vignette() -> float:
 	return _damage_vignette
+
+
+func _is_lan_client() -> bool:
+	return NetworkManager.is_online() and not NetworkManager.is_host()
+
+
+func apply_authoritative_self_snapshot(state: Dictionary) -> void:
+	## Synchronizes the local LAN client's authoritative health, ammo, consumables,
+	## and alive state from the Host without overriding local smooth camera movement.
+	var prev_hp := health
+	var alive_flag: bool = bool(state["alive"])
+	health = float(state["hp"])
+	kills = int(state["kills"])
+	deaths = int(state["deaths"])
+	respawn_timer = float(state["respawn"])
+
+	if health < prev_hp - 0.5 and alive_flag:
+		_damage_vignette = clampf(_damage_vignette + (prev_hp - health) * 0.015, 0.25, 0.92)
+		AudioSynth.play_2d("hurt", -2.0)
+
+	var prev_wpn := get_active_weapon_id()
+	var prev_cons := is_consuming
+	has_primary = bool(state["has_pri"])
+	primary_weapon_id = int(state["pri_wpn"]) as GameConfig.WeaponId
+	primary_mag_ammo = int(state["mag"])
+	primary_reserve_ammo = int(state["res"])
+	using_primary = bool(state["use_pri"])
+	is_reloading = bool(state["reload"])
+	has_consumable = bool(state["has_cons"])
+	held_consumable_id = int(state["held_cons"]) as GameConfig.ConsumableId
+	is_consuming = bool(state["consuming"])
+	consuming_id = int(state["cons_id"]) as GameConfig.ConsumableId
+	_net_consume_progress = float(state["cons_prog"])
+
+	if viewmodel != null:
+		viewmodel.set_reloading(is_reloading)
+		if is_consuming and not prev_cons:
+			viewmodel.show_consumable(consuming_id)
+		elif (not is_consuming and prev_cons) or (not is_consuming and get_active_weapon_id() != prev_wpn):
+			viewmodel.show_weapon(get_active_weapon_id())
+
+	if alive_flag != is_alive:
+		if not alive_flag:
+			is_alive = false
+			collision_layer = 0
+			if collision_shape != null:
+				collision_shape.disabled = true
+			if visuals != null:
+				visuals.visible = true
+				visuals.set_dead_pose(true)
+			_on_died()
+		else:
+			spawn_at(state["pos"], float(state["yaw"]))
+
+
+func get_consumable_progress() -> float:
+	if _is_lan_client():
+		return _net_consume_progress if is_consuming else 0.0
+	return super.get_consumable_progress()
 
 
 func _on_spawned() -> void:
@@ -104,26 +167,42 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed("slot_melee"):
-		select_melee()
+		_request_or_exec_action("select_melee", 0)
 	elif event.is_action_pressed("slot_primary"):
-		select_primary()
+		_request_or_exec_action("select_primary", 0)
 	elif event.is_action_pressed("reload"):
-		start_reload()
-	elif event.is_action_pressed("use_cigarette"):
-		start_consumable(GameConfig.ConsumableId.CIGARETTE)
-	elif event.is_action_pressed("use_vodka"):
-		start_consumable(GameConfig.ConsumableId.VODKA)
+		_request_or_exec_action("reload", 0)
+	elif event.is_action_pressed("use_consumable"):
+		_request_or_exec_action("use_consumable", 0)
 	elif event.is_action_pressed("interact"):
-		if _nearby_weapon_pickup != null and is_instance_valid(_nearby_weapon_pickup):
-			if _nearby_weapon_pickup.has_method("try_collect"):
-				_nearby_weapon_pickup.call("try_collect", self, true)
+		if _nearby_pickup != null and is_instance_valid(_nearby_pickup):
+			if _is_lan_client():
+				_request_or_exec_action("pickup_swap", _nearby_pickup.pickup_index)
+			else:
+				_nearby_pickup.try_collect(self, true)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			if using_primary:
-				select_melee()
+				_request_or_exec_action("select_melee", 0)
 			elif has_primary and get_primary_total_ammo() > 0:
-				select_primary()
+				_request_or_exec_action("select_primary", 0)
+
+
+func _request_or_exec_action(action_name: String, arg: int) -> void:
+	if _is_lan_client():
+		if _match_bridge != null and _match_bridge.has_method("client_send_action"):
+			_match_bridge.call("client_send_action", action_name, arg)
+		return
+	match action_name:
+		"select_melee":
+			select_melee()
+		"select_primary":
+			select_primary()
+		"reload":
+			start_reload()
+		"use_consumable":
+			start_held_consumable()
 
 
 func _process(delta: float) -> void:
@@ -132,6 +211,21 @@ func _process(delta: float) -> void:
 
 	if not is_alive:
 		_update_spectator_camera(delta)
+
+
+func _physics_process(delta: float) -> void:
+	if not is_alive:
+		return
+	if fire_cooldown > 0.0:
+		fire_cooldown = maxf(0.0, fire_cooldown - delta)
+	if not _is_lan_client():
+		if is_reloading:
+			reload_timer -= delta
+			if reload_timer <= 0.0:
+				_finish_reload()
+		if is_consuming:
+			_tick_consumable(delta)
+	_process_combatant(delta)
 
 
 func _process_combatant(delta: float) -> void:
@@ -185,7 +279,18 @@ func _process_combatant(delta: float) -> void:
 		if wants_fire:
 			var aim_origin := camera.global_position
 			var aim_dir := -camera.global_transform.basis.z.normalized()
-			try_fire(aim_origin, aim_dir)
+			if _is_lan_client():
+				if fire_cooldown <= 0.0 and not is_reloading:
+					if is_consuming:
+						_request_or_exec_action("cancel_consume", 0)
+					elif w_data.is_melee or primary_mag_ammo > 0:
+						fire_cooldown = w_data.fire_interval
+						AudioSynth.play_2d(w_data.sound_key, -2.0 if not w_data.is_melee else -4.0)
+						_on_weapon_fired(w_data)
+						if _match_bridge != null and _match_bridge.has_method("client_send_fire"):
+							_match_bridge.call("client_send_fire", aim_origin, aim_dir)
+			else:
+				try_fire(aim_origin, aim_dir)
 
 	# Smooth recoil recovery
 	if _recoil_pitch_recover > 0.0:
@@ -258,7 +363,6 @@ func _update_spectator_camera(delta: float) -> void:
 		if head.global_position.distance_to(look_pt) > 0.2:
 			head.look_at(look_pt, Vector3.UP)
 	else:
-		# Overhead view of own body when nobody left to spectate
 		head.position = head.position.lerp(Vector3(0.0, 2.6, 2.2), minf(1.0, delta * 3.0))
 		var body_pt := global_position + Vector3(0.0, 0.4, 0.0)
 		if head.global_position.distance_to(body_pt) > 0.2:

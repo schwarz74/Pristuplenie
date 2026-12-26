@@ -20,6 +20,8 @@ config/icon="res://icon.svg"
 GameState="*res://scripts/core/game_state.gd"
 TextureFactory="*res://scripts/core/texture_factory.gd"
 AudioSynth="*res://scripts/core/audio_synth.gd"
+MusicPlayer="*res://scripts/core/music_player.gd"
+NetworkManager="*res://scripts/core/network_manager.gd"
 
 [display]
 
@@ -29,6 +31,7 @@ window/stretch/aspect="expand"
 [gui]
 
 common/auto_focus_strategy=1
+theme/custom="res://assets/themes/pristuplenie_theme.tres"
 
 [input_devices]
 

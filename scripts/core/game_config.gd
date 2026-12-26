@@ -1,8 +1,8 @@
 class_name GameConfig
 extends RefCounted
-## Global constants, enums, and gameplay tuning values for Pristuplenie.
-## Keep shared identifiers here so new weapons, consumables, maps, or modes
-## can be added in one place without magic strings scattered through the project.
+## Global constants, enums, and default gameplay tuning values for Pristuplenie.
+## Runtime match-tunable defaults live here and are exposed in GameState so
+## players can customize them from the Main Menu Gameplay Settings tab.
 
 enum GameMode {
 	FREE_FOR_ALL,
@@ -34,7 +34,12 @@ const LAYER_WORLD: int = 1 << 0       # Layer 1: Walls, floors, props
 const LAYER_COMBATANT: int = 1 << 1   # Layer 2: Player & Bot CharacterBody3D
 const LAYER_PICKUP: int = 1 << 2      # Layer 3: Weapon & Consumable pickups
 
-# Player & combatant baseline constants
+# LAN networking constants
+const DEFAULT_LAN_PORT: int = 7777
+const LAN_DISCOVERY_PORT: int = 7778
+const LAN_MAGIC_HEADER: String = "PRISTUPLENIE_LAN_V1"
+
+# Default match & player tuning (overridable via Main Menu -> Gameplay Settings)
 const MAX_PLAYERS: int = 8
 const MAX_HEALTH: float = 100.0
 const FFA_RESPAWN_TIME: float = 10.0
@@ -43,15 +48,31 @@ const TDM_ROUND_DURATION: float = 120.0   # 2 minutes per round
 const TDM_ROUNDS_TO_WIN: int = 3          # Best of 5 rounds
 const TDM_ROUND_END_DELAY: float = 4.0
 
-# Pickup respawn intervals (seconds)
-const WEAPON_PICKUP_RESPAWN_MIN: float = 14.0
-const WEAPON_PICKUP_RESPAWN_MAX: float = 22.0
-const CONSUMABLE_PICKUP_RESPAWN_MIN: float = 16.0
-const CONSUMABLE_PICKUP_RESPAWN_MAX: float = 26.0
+# Decreased default pickup spawn rates (longer respawn & sparser initial density)
+const WEAPON_RESPAWN_BASE: float = 28.0       # ~22s - 34s
+const CONSUMABLE_RESPAWN_BASE: float = 34.0   # ~27s - 41s
+const PICKUP_SPAWN_DENSITY: float = 0.70      # 70% of map points start active
+const AMMO_MULTIPLIER: float = 1.0
 
-# Inventory caps for consumables
-const MAX_CIGARETTES: int = 2
-const MAX_VODKA: int = 1
+enum DisplayMode {
+	WINDOWED,
+	BORDERLESS_WINDOWED,
+	FULLSCREEN,
+}
+
+# Supported video resolutions for Video Settings dropdown
+const VIDEO_RESOLUTIONS: Array[Vector2i] = [
+	Vector2i(640, 480),
+	Vector2i(800, 600),
+	Vector2i(1280, 720),
+	Vector2i(1366, 768),
+	Vector2i(1600, 900),
+	Vector2i(1920, 1080),
+	Vector2i(2560, 1440),
+]
+
+# Inventory cap: player holds at most ONE consumable (either Cigarette OR Vodka)
+const MAX_HELD_CONSUMABLES: int = 1
 
 # Movement tuning (quick-paced retro FPS feel)
 const WALK_SPEED: float = 6.8

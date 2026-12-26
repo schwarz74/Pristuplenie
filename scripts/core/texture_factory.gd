@@ -1,8 +1,8 @@
 extends Node
 ## Autoload singleton ("TextureFactory").
 ## Generates crisp low-resolution PS2-era procedural textures and caches
-## StandardMaterial3D instances so the project runs with authentic retro Soviet
-## visuals out-of-the-box without external image dependencies.
+## StandardMaterial3D instances for all maps (Courtyard, Apartments, Forest, Airport)
+## and characters without external image dependencies.
 
 var _materials: Dictionary = {} # String -> StandardMaterial3D
 
@@ -25,16 +25,28 @@ func get_material(mat_name: String, uv_scale: Vector3 = Vector3.ONE) -> Standard
 		mat.albedo_texture = tex
 
 	match mat_name:
-		"metal_rust", "car_blue", "car_red", "gun_metal":
+		"metal_rust", "car_blue", "car_red", "gun_metal", "corrugated_metal", "van_white", "conveyor_belt":
 			mat.roughness = 0.55
 			mat.metallic = 0.35
+		"airport_floor", "airport_marble":
+			mat.roughness = 0.38
+			mat.metallic = 0.08
 		"window_lit":
 			mat.emission_enabled = true
 			mat.emission = Color(0.95, 0.78, 0.42)
 			mat.emission_energy_multiplier = 0.85
+		"departure_board":
+			mat.emission_enabled = true
+			mat.emission = Color(0.95, 0.72, 0.22)
+			mat.emission_energy_multiplier = 0.55
 		"glass_dark":
-			mat.roughness = 0.25
-			mat.metallic = 0.2
+			mat.roughness = 0.22
+			mat.metallic = 0.22
+		"glass_terminal":
+			mat.albedo_color = Color(0.65, 0.78, 0.86, 0.40)
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.roughness = 0.15
+			mat.metallic = 0.15
 		"fluorescent":
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			mat.albedo_color = Color(0.92, 0.98, 0.90)
@@ -66,13 +78,11 @@ func _build_texture(mat_name: String) -> ImageTexture:
 	match mat_name:
 		"asphalt":
 			_fill_noise(img, rng, Color(0.24, 0.25, 0.26), 0.07)
-			# Subtle cracks
 			for i in range(size):
 				if i % 19 == 0:
 					img.set_pixel(i, (i * 3) % size, Color(0.14, 0.14, 0.15))
 
 		"concrete_panel":
-			# Soviet Khrushchevka/Brezhnevka exterior concrete slabs
 			_fill_noise(img, rng, Color(0.54, 0.53, 0.49), 0.06)
 			for x in range(size):
 				img.set_pixel(x, 0, Color(0.30, 0.29, 0.27))
@@ -80,7 +90,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 			for y in range(size):
 				img.set_pixel(0, y, Color(0.30, 0.29, 0.27))
 				img.set_pixel(32, y, Color(0.35, 0.34, 0.32))
-			# Weather grime streaks
 			for x in range(0, size, 7):
 				for y in range(1, 14):
 					var c := img.get_pixel(x, y)
@@ -95,7 +104,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 				img.set_pixel(0, y, Color(0.38, 0.33, 0.25))
 
 		"panel_facade_windows":
-			# Apartment building upper facade with recessed windows
 			_fill_noise(img, rng, Color(0.52, 0.51, 0.47), 0.05)
 			for row in range(2):
 				for col in range(2):
@@ -105,7 +113,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 					var win_col := Color(0.76, 0.64, 0.36) if lit else Color(0.12, 0.16, 0.20)
 					_fill_rect(img, wx, wy, 18, 18, Color(0.32, 0.31, 0.29))
 					_fill_rect(img, wx + 2, wy + 2, 14, 14, win_col)
-					# Window mullions
 					_fill_rect(img, wx + 8, wy + 2, 2, 14, Color(0.62, 0.60, 0.56))
 					_fill_rect(img, wx + 2, wy + 7, 14, 2, Color(0.62, 0.60, 0.56))
 
@@ -115,6 +122,78 @@ func _build_texture(mat_name: String) -> ImageTexture:
 				var px := rng.randi_range(0, size - 2)
 				var py := rng.randi_range(0, size - 2)
 				img.set_pixel(px, py, Color(0.36, 0.31, 0.22))
+
+		"forest_floor":
+			# Damp autumn Russian taiga moss, mud & fallen pine needles
+			_fill_noise(img, rng, Color(0.24, 0.27, 0.16), 0.08)
+			for i in range(140):
+				var px := rng.randi_range(0, size - 2)
+				var py := rng.randi_range(0, size - 2)
+				var leaf_col := Color(0.42, 0.28, 0.14) if i % 3 == 0 else Color(0.19, 0.24, 0.12)
+				_fill_rect(img, px, py, 2, 2, leaf_col)
+
+		"mud_road":
+			_fill_noise(img, rng, Color(0.31, 0.25, 0.19), 0.07)
+			for x in range(size):
+				if (x > 10 and x < 22) or (x > 42 and x < 54):
+					for y in range(size):
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.16))
+
+		"birch_bark":
+			# Iconic white Russian birch tree bark with dark horizontal lenticels
+			_fill_noise(img, rng, Color(0.84, 0.83, 0.78), 0.04)
+			for i in range(42):
+				var bx := rng.randi_range(0, size - 10)
+				var by := rng.randi_range(0, size - 3)
+				_fill_rect(img, bx, by, rng.randi_range(4, 12), rng.randi_range(1, 3), Color(0.16, 0.15, 0.14))
+
+		"pine_bark":
+			_fill_noise(img, rng, Color(0.30, 0.21, 0.14), 0.06)
+			for x in range(0, size, 5):
+				for y in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.22))
+
+		"pine_needles":
+			_fill_noise(img, rng, Color(0.14, 0.26, 0.15), 0.07)
+			for i in range(120):
+				_fill_rect(img, rng.randi_range(0, size - 3), rng.randi_range(0, size - 3), 2, 2, Color(0.18, 0.34, 0.18))
+
+		"birch_leaves":
+			# Golden-green autumn birch foliage
+			_fill_noise(img, rng, Color(0.56, 0.54, 0.20), 0.09)
+			for i in range(100):
+				_fill_rect(img, rng.randi_range(0, size - 3), rng.randi_range(0, size - 3), 2, 2, Color(0.38, 0.46, 0.18))
+
+		"moss_rock":
+			_fill_noise(img, rng, Color(0.40, 0.41, 0.39), 0.08)
+			for y in range(0, 24):
+				for x in range(size):
+					if rng.randf() < 0.45:
+						img.set_pixel(x, y, Color(0.24, 0.33, 0.18))
+
+		"cabin_logs":
+			_fill_noise(img, rng, Color(0.38, 0.25, 0.14), 0.05)
+			for y in range(0, size, 12):
+				for x in range(size):
+					img.set_pixel(x, y, Color(0.18, 0.11, 0.06))
+					if y + 1 < size:
+						img.set_pixel(x, y + 1, Color(0.24, 0.15, 0.08))
+
+		"corrugated_metal":
+			# Classic Russian metal courtyard garage ("rakushka")
+			_fill_noise(img, rng, Color(0.42, 0.45, 0.46), 0.04)
+			for x in range(0, size, 4):
+				for y in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.24))
+					if x + 1 < size:
+						img.set_pixel(x + 1, y, img.get_pixel(x + 1, y).lightened(0.12))
+
+		"van_white":
+			_fill_noise(img, rng, Color(0.76, 0.77, 0.74), 0.03)
+			_fill_rect(img, 0, 34, size, 6, Color(0.18, 0.36, 0.58))
+
+		"military_green":
+			_fill_noise(img, rng, Color(0.24, 0.30, 0.19), 0.05)
 
 		"sand":
 			_fill_noise(img, rng, Color(0.68, 0.60, 0.43), 0.06)
@@ -132,7 +211,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 							img.set_pixel(x, y, Color(0.45, 0.43, 0.39))
 
 		"hallway_wall":
-			# Iconic Soviet stair/corridor two-tone: olive-green bottom, cream-grey top
 			for y in range(size):
 				for x in range(size):
 					var n := rng.randf_range(-0.04, 0.04)
@@ -146,7 +224,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 					img.set_pixel(x, y, Color(clampf(base.r + n, 0, 1), clampf(base.g + n, 0, 1), clampf(base.b + n, 0, 1)))
 
 		"wallpaper_floral":
-			# Vintage faded yellow-brown Soviet wallpaper
 			_fill_noise(img, rng, Color(0.66, 0.60, 0.46), 0.04)
 			for y in range(4, size, 16):
 				for x in range(4, size, 16):
@@ -154,7 +231,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 					img.set_pixel(x + 1, y + 1, Color(0.72, 0.56, 0.38))
 
 		"wallpaper_blue":
-			# Faded pale blue-grey bedroom wallpaper with stripes
 			_fill_noise(img, rng, Color(0.54, 0.60, 0.62), 0.04)
 			for x in range(0, size, 8):
 				for y in range(size):
@@ -176,7 +252,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 						img.set_pixel(x, y, Color(0.62, 0.74, 0.72))
 
 		"parquet":
-			# Classic Soviet herringbone-ish wooden parquet floor
 			for y in range(size):
 				for x in range(size):
 					var plank := ((x / 16) + (y / 8)) % 3
@@ -187,7 +262,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 					img.set_pixel(x, y, Color(clampf(base.r + n, 0, 1), clampf(base.g + n, 0, 1), clampf(base.b + n, 0, 1)))
 
 		"linoleum":
-			# Checkered Soviet kitchen/hall linoleum
 			for y in range(size):
 				for x in range(size):
 					var odd := ((x / 16) + (y / 16)) % 2 == 0
@@ -195,11 +269,59 @@ func _build_texture(mat_name: String) -> ImageTexture:
 					var n := rng.randf_range(-0.03, 0.03)
 					img.set_pixel(x, y, Color(clampf(base.r + n, 0, 1), clampf(base.g + n, 0, 1), clampf(base.b + n, 0, 1)))
 
+		"airport_floor":
+			# Soviet Sheremetyevo-style polished terrazzo/granite terminal tiles
+			_fill_noise(img, rng, Color(0.62, 0.63, 0.60), 0.04)
+			for y in range(size):
+				for x in range(size):
+					if x % 32 == 0 or y % 32 == 0:
+						img.set_pixel(x, y, Color(0.38, 0.39, 0.38))
+					elif rng.randf() < 0.06:
+						img.set_pixel(x, y, Color(0.46, 0.46, 0.44))
+
+		"airport_carpet":
+			# Classic institutional dark blue-grey gate lounge carpet
+			_fill_noise(img, rng, Color(0.20, 0.27, 0.36), 0.05)
+			for y in range(0, size, 8):
+				for x in range(0, size, 8):
+					img.set_pixel(x, y, Color(0.28, 0.36, 0.46))
+
+		"airport_marble":
+			# Cream-grey Soviet terminal marble wall cladding
+			_fill_noise(img, rng, Color(0.74, 0.72, 0.67), 0.04)
+			for x in range(size):
+				img.set_pixel(x, 0, Color(0.48, 0.46, 0.42))
+				img.set_pixel(x, 32, Color(0.52, 0.50, 0.46))
+			for y in range(size):
+				img.set_pixel(0, y, Color(0.48, 0.46, 0.42))
+
+		"airport_sign_blue":
+			_fill_noise(img, rng, Color(0.12, 0.28, 0.54), 0.03)
+			_fill_rect(img, 6, 18, size - 12, 6, Color(0.92, 0.88, 0.68))
+			_fill_rect(img, 6, 36, size - 22, 6, Color(0.92, 0.88, 0.68))
+
+		"departure_board":
+			# Split-flap Soviet airport flight schedule board (amber text on charcoal)
+			_fill_noise(img, rng, Color(0.08, 0.09, 0.10), 0.02)
+			for row in range(6):
+				var y := 6 + row * 9
+				_fill_rect(img, 4, y, 10, 4, Color(0.95, 0.76, 0.22))
+				_fill_rect(img, 18, y, 22, 4, Color(0.88, 0.86, 0.76))
+				_fill_rect(img, 44, y, 14, 4, Color(0.32, 0.85, 0.42) if row % 2 == 0 else Color(0.92, 0.32, 0.24))
+
+		"conveyor_belt":
+			_fill_noise(img, rng, Color(0.16, 0.17, 0.18), 0.03)
+			for y in range(0, size, 8):
+				for x in range(size):
+					img.set_pixel(x, y, Color(0.28, 0.29, 0.30))
+
+		"glass_terminal":
+			_fill_noise(img, rng, Color(0.55, 0.70, 0.78), 0.03)
+
 		"ceiling_plaster":
 			_fill_noise(img, rng, Color(0.72, 0.71, 0.67), 0.04)
 
 		"soviet_rug":
-			# Ornate crimson & gold wall rug (kover)
 			_fill_noise(img, rng, Color(0.55, 0.12, 0.12), 0.05)
 			_fill_rect(img, 4, 4, size - 8, 4, Color(0.76, 0.58, 0.24))
 			_fill_rect(img, 4, size - 8, size - 8, 4, Color(0.76, 0.58, 0.24))
@@ -265,7 +387,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 
 		"cop_uniform":
 			_fill_noise(img, rng, Color(0.14, 0.20, 0.34), 0.03)
-			# Red piping stripe on Russian Militsiya/Politsiya uniform
 			_fill_rect(img, 30, 0, 4, size, Color(0.78, 0.16, 0.18))
 
 		_:
@@ -276,7 +397,6 @@ func _build_texture(mat_name: String) -> ImageTexture:
 
 func _make_tracksuit(img: Image, rng: RandomNumberGenerator, base: Color, stripe: Color) -> void:
 	_fill_noise(img, rng, base, 0.03)
-	# Classic iconic 3 vertical tracksuit stripes
 	_fill_rect(img, 24, 0, 3, img.get_height(), stripe)
 	_fill_rect(img, 30, 0, 3, img.get_height(), stripe)
 	_fill_rect(img, 36, 0, 3, img.get_height(), stripe)

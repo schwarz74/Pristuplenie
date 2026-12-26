@@ -1,22 +1,64 @@
 extends Node
 ## Autoload singleton ("GameState").
-## Holds match configuration, weapon/consumable/map registries, user settings,
-## and guarantees all required InputMap actions exist at runtime.
+## Holds match configuration, Main Menu gameplay settings (synced across LAN),
+## persistent user preferences & rebindable keybinds (saved to user://settings.cfg),
+## and weapon/consumable/map registries.
+
+signal keybinds_changed()
+
+const SETTINGS_PATH: String = "user://pristuplenie_settings.cfg"
 
 var selected_mode: GameConfig.GameMode = GameConfig.GameMode.FREE_FOR_ALL
 var selected_map_id: String = "courtyard"
 var player_team: GameConfig.Team = GameConfig.Team.GOPNIKS
 var player_name: String = "Player"
 
-# User-configurable settings
+# User local preferences (saved automatically to user://pristuplenie_settings.cfg)
 var mouse_sensitivity: float = 0.0024
 var ps2_filter_enabled: bool = true
+var resolution_index: int = 2 # Default 1280x720
+var display_mode: GameConfig.DisplayMode = GameConfig.DisplayMode.WINDOWED
 var master_volume_db: float = -4.0
+var music_volume: float = 0.65 # Linear 0.0 .. 1.0
+
+# Gameplay settings (altered ONLY from Main Menu -> Gameplay Settings tab;
+# broadcast by the Host to all LAN peers when launching a match).
+var weapon_respawn_time: float = GameConfig.WEAPON_RESPAWN_BASE
+var consumable_respawn_time: float = GameConfig.CONSUMABLE_RESPAWN_BASE
+var pickup_spawn_density: float = GameConfig.PICKUP_SPAWN_DENSITY
+var ammo_multiplier: float = GameConfig.AMMO_MULTIPLIER
+var max_players: int = GameConfig.MAX_PLAYERS
+var starting_health: float = GameConfig.MAX_HEALTH
+var ffa_match_duration: float = GameConfig.FFA_MATCH_DURATION
+var ffa_respawn_time: float = GameConfig.FFA_RESPAWN_TIME
+var tdm_round_duration: float = GameConfig.TDM_ROUND_DURATION
+var tdm_rounds_to_win: int = GameConfig.TDM_ROUNDS_TO_WIN
+var fill_empty_slots_with_bots: bool = true
 
 # Data registries (populated once in _ready)
 var weapons: Dictionary = {}       # GameConfig.WeaponId -> WeaponData
 var consumables: Dictionary = {}   # GameConfig.ConsumableId -> ConsumableData
 var maps: Array[Dictionary] = []   # List of registered map descriptors
+var _title_font: Font = null
+var _mono_font: Font = null
+
+# Rebindable action definitions (order displayed in the Main Menu Controls tab)
+const REBINDABLE_ACTIONS: Array[Dictionary] = [
+	{"action": "move_forward", "label": "Move Forward", "type": "key", "code": KEY_W},
+	{"action": "move_back", "label": "Move Backward", "type": "key", "code": KEY_S},
+	{"action": "move_left", "label": "Strafe Left", "type": "key", "code": KEY_A},
+	{"action": "move_right", "label": "Strafe Right", "type": "key", "code": KEY_D},
+	{"action": "jump", "label": "Jump", "type": "key", "code": KEY_SPACE},
+	{"action": "sprint", "label": "Sprint", "type": "key", "code": KEY_SHIFT},
+	{"action": "crouch", "label": "Crouch (Slav Squat)", "type": "key", "code": KEY_CTRL},
+	{"action": "fire", "label": "Fire / Melee Slash", "type": "mouse", "code": MOUSE_BUTTON_LEFT},
+	{"action": "reload", "label": "Reload Weapon", "type": "key", "code": KEY_R},
+	{"action": "interact", "label": "Swap Firearm / Interact", "type": "key", "code": KEY_E},
+	{"action": "slot_melee", "label": "Equip Melee Weapon", "type": "key", "code": KEY_1},
+	{"action": "slot_primary", "label": "Equip Picked-Up Firearm", "type": "key", "code": KEY_2},
+	{"action": "use_consumable", "label": "Use Cigarette / Vodka", "type": "key", "code": KEY_C},
+	{"action": "scoreboard", "label": "Scoreboard (Hold)", "type": "key", "code": KEY_TAB},
+]
 
 const PICKUP_WEAPON_POOL: Array[GameConfig.WeaponId] = [
 	GameConfig.WeaponId.M9_BERETTA,
@@ -33,11 +75,278 @@ const PICKUP_CONSUMABLE_POOL: Array[GameConfig.ConsumableId] = [
 
 
 func _ready() -> void:
-	_ensure_input_actions()
+	_apply_default_input_actions()
+	load_user_settings()
+	apply_video_settings()
 	_register_weapons()
 	_register_consumables()
 	_register_maps()
 	AudioServer.set_bus_volume_db(0, master_volume_db)
+
+
+func apply_video_settings() -> void:
+	var idx := clampi(resolution_index, 0, GameConfig.VIDEO_RESOLUTIONS.size() - 1)
+	resolution_index = idx
+	var res: Vector2i = GameConfig.VIDEO_RESOLUTIONS[idx]
+	var win := get_window()
+	if win == null:
+		return
+
+	match display_mode:
+		GameConfig.DisplayMode.WINDOWED:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_size(res)
+			var screen_idx := DisplayServer.window_get_current_screen()
+			var screen_pos := DisplayServer.screen_get_position(screen_idx)
+			var screen_sz := DisplayServer.screen_get_size(screen_idx)
+			var centered := screen_pos + (screen_sz - res) / 2
+			DisplayServer.window_set_position(Vector2i(maxi(screen_pos.x, centered.x), maxi(screen_pos.y + 30, centered.y)))
+		GameConfig.DisplayMode.BORDERLESS_WINDOWED:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+		GameConfig.DisplayMode.FULLSCREEN:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+
+
+func reset_gameplay_defaults() -> void:
+	weapon_respawn_time = GameConfig.WEAPON_RESPAWN_BASE
+	consumable_respawn_time = GameConfig.CONSUMABLE_RESPAWN_BASE
+	pickup_spawn_density = GameConfig.PICKUP_SPAWN_DENSITY
+	ammo_multiplier = GameConfig.AMMO_MULTIPLIER
+	max_players = GameConfig.MAX_PLAYERS
+	starting_health = GameConfig.MAX_HEALTH
+	ffa_match_duration = GameConfig.FFA_MATCH_DURATION
+	ffa_respawn_time = GameConfig.FFA_RESPAWN_TIME
+	tdm_round_duration = GameConfig.TDM_ROUND_DURATION
+	tdm_rounds_to_win = GameConfig.TDM_ROUNDS_TO_WIN
+	fill_empty_slots_with_bots = true
+
+
+func serialize_match_settings() -> Dictionary:
+	return {
+		"mode": int(selected_mode),
+		"map_id": selected_map_id,
+		"weapon_respawn_time": weapon_respawn_time,
+		"consumable_respawn_time": consumable_respawn_time,
+		"pickup_spawn_density": pickup_spawn_density,
+		"ammo_multiplier": ammo_multiplier,
+		"max_players": max_players,
+		"starting_health": starting_health,
+		"ffa_match_duration": ffa_match_duration,
+		"ffa_respawn_time": ffa_respawn_time,
+		"tdm_round_duration": tdm_round_duration,
+		"tdm_rounds_to_win": tdm_rounds_to_win,
+		"fill_bots": fill_empty_slots_with_bots,
+	}
+
+
+func apply_match_settings(data: Dictionary) -> void:
+	selected_mode = int(data.get("mode", int(GameConfig.GameMode.FREE_FOR_ALL))) as GameConfig.GameMode
+	selected_map_id = str(data.get("map_id", "courtyard"))
+	weapon_respawn_time = float(data.get("weapon_respawn_time", GameConfig.WEAPON_RESPAWN_BASE))
+	consumable_respawn_time = float(data.get("consumable_respawn_time", GameConfig.CONSUMABLE_RESPAWN_BASE))
+	pickup_spawn_density = float(data.get("pickup_spawn_density", GameConfig.PICKUP_SPAWN_DENSITY))
+	ammo_multiplier = float(data.get("ammo_multiplier", GameConfig.AMMO_MULTIPLIER))
+	max_players = int(data.get("max_players", GameConfig.MAX_PLAYERS))
+	starting_health = float(data.get("starting_health", GameConfig.MAX_HEALTH))
+	ffa_match_duration = float(data.get("ffa_match_duration", GameConfig.FFA_MATCH_DURATION))
+	ffa_respawn_time = float(data.get("ffa_respawn_time", GameConfig.FFA_RESPAWN_TIME))
+	tdm_round_duration = float(data.get("tdm_round_duration", GameConfig.TDM_ROUND_DURATION))
+	tdm_rounds_to_win = int(data.get("tdm_rounds_to_win", GameConfig.TDM_ROUNDS_TO_WIN))
+	fill_empty_slots_with_bots = bool(data.get("fill_bots", true))
+
+
+# ============================================================================
+# REBINDABLE KEYBINDS & PERSISTENT USER SETTINGS
+# ============================================================================
+
+func set_action_bind(action_name: String, event: InputEvent) -> void:
+	if not InputMap.has_action(action_name):
+		InputMap.add_action(action_name)
+	InputMap.action_erase_events(action_name)
+
+	if event is InputEventKey:
+		var ev := InputEventKey.new()
+		var src := event as InputEventKey
+		ev.physical_keycode = src.physical_keycode if src.physical_keycode != KEY_NONE else src.keycode
+		InputMap.action_add_event(action_name, ev)
+	elif event is InputEventMouseButton:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = (event as InputEventMouseButton).button_index
+		InputMap.action_add_event(action_name, ev)
+
+	save_user_settings()
+	keybinds_changed.emit()
+
+
+func reset_default_keybinds() -> void:
+	_apply_default_input_actions()
+	save_user_settings()
+	keybinds_changed.emit()
+
+
+func get_action_bind_label(action_name: String) -> String:
+	if not InputMap.has_action(action_name):
+		return "?"
+	var events := InputMap.action_get_events(action_name)
+	if events.is_empty():
+		return "UNBOUND"
+	var first := events[0]
+	if first is InputEventKey:
+		var k := first as InputEventKey
+		var code := k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
+		return OS.get_keycode_string(code).to_upper()
+	if first is InputEventMouseButton:
+		match (first as InputEventMouseButton).button_index:
+			MOUSE_BUTTON_LEFT:
+				return "LMB"
+			MOUSE_BUTTON_RIGHT:
+				return "RMB"
+			MOUSE_BUTTON_MIDDLE:
+				return "MMB"
+			MOUSE_BUTTON_XBUTTON1:
+				return "MOUSE4"
+			MOUSE_BUTTON_XBUTTON2:
+				return "MOUSE5"
+			_:
+				return "MOUSE%d" % int((first as InputEventMouseButton).button_index)
+	return "?"
+
+
+func save_user_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("user", "player_name", player_name)
+	cfg.set_value("user", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("user", "music_volume", music_volume)
+	cfg.set_value("video", "ps2_filter_enabled", ps2_filter_enabled)
+	cfg.set_value("video", "resolution_index", resolution_index)
+	cfg.set_value("video", "display_mode", int(display_mode))
+
+	for item: Dictionary in REBINDABLE_ACTIONS:
+		var act: String = item["action"]
+		if not InputMap.has_action(act):
+			continue
+		var evs := InputMap.action_get_events(act)
+		if evs.is_empty():
+			continue
+		var first := evs[0]
+		if first is InputEventKey:
+			var k := first as InputEventKey
+			var code := k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
+			cfg.set_value("keybinds", act, "key:%d" % int(code))
+		elif first is InputEventMouseButton:
+			cfg.set_value("keybinds", act, "mouse:%d" % int((first as InputEventMouseButton).button_index))
+
+	cfg.save(SETTINGS_PATH)
+
+
+func load_user_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	player_name = str(cfg.get_value("user", "player_name", player_name))
+	mouse_sensitivity = float(cfg.get_value("user", "mouse_sensitivity", mouse_sensitivity))
+	music_volume = clampf(float(cfg.get_value("user", "music_volume", music_volume)), 0.0, 1.0)
+	ps2_filter_enabled = bool(cfg.get_value("video", "ps2_filter_enabled", cfg.get_value("user", "ps2_filter_enabled", ps2_filter_enabled)))
+	resolution_index = clampi(int(cfg.get_value("video", "resolution_index", resolution_index)), 0, GameConfig.VIDEO_RESOLUTIONS.size() - 1)
+	display_mode = clampi(int(cfg.get_value("video", "display_mode", int(display_mode))), 0, 2) as GameConfig.DisplayMode
+
+	if cfg.has_section("keybinds"):
+		for item: Dictionary in REBINDABLE_ACTIONS:
+			var act: String = item["action"]
+			if not cfg.has_section_key("keybinds", act):
+				continue
+			var raw := str(cfg.get_value("keybinds", act, ""))
+			var parts := raw.split(":")
+			if parts.size() != 2:
+				continue
+			var kind := parts[0]
+			var code := int(parts[1])
+			InputMap.action_erase_events(act)
+			if kind == "key":
+				var ev := InputEventKey.new()
+				ev.physical_keycode = code as Key
+				InputMap.action_add_event(act, ev)
+			elif kind == "mouse":
+				var ev := InputEventMouseButton.new()
+				ev.button_index = code as MouseButton
+				InputMap.action_add_event(act, ev)
+
+
+func _apply_default_input_actions() -> void:
+	for item: Dictionary in REBINDABLE_ACTIONS:
+		var act: String = item["action"]
+		if not InputMap.has_action(act):
+			InputMap.add_action(act)
+		InputMap.action_erase_events(act)
+		if item["type"] == "key":
+			var ev := InputEventKey.new()
+			ev.physical_keycode = int(item["code"]) as Key
+			InputMap.action_add_event(act, ev)
+		else:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = int(item["code"]) as MouseButton
+			InputMap.action_add_event(act, ev)
+
+	# Non-rebindable system actions
+	if not InputMap.has_action("pause"):
+		InputMap.add_action("pause")
+	InputMap.action_erase_events("pause")
+	_append_key("pause", KEY_ESCAPE)
+
+	if not InputMap.has_action("alt_action"):
+		InputMap.add_action("alt_action")
+	InputMap.action_erase_events("alt_action")
+	var rmb := InputEventMouseButton.new()
+	rmb.button_index = MOUSE_BUTTON_RIGHT
+	InputMap.action_add_event("alt_action", rmb)
+
+
+func _append_key(action_name: String, keycode: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = keycode
+	InputMap.action_add_event(action_name, ev)
+
+
+# ============================================================================
+# DATA QUERIES & REGISTRIES
+# ============================================================================
+
+func get_title_font() -> Font:
+	## Heavy Soviet-poster / PS2 cover-art condensed display font (supports Latin + Cyrillic).
+	if _title_font == null:
+		var sf := SystemFont.new()
+		sf.font_names = PackedStringArray(["Impact", "Bahnschrift", "Arial Black", "Consolas"])
+		sf.font_weight = 800
+		sf.font_stretch = 80
+		sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+		var fv := FontVariation.new()
+		fv.base_font = sf
+		fv.spacing_glyph = 3
+		_title_font = fv
+	return _title_font
+
+
+func get_mono_font() -> Font:
+	## Crisp retro PS2 military/terminal monospace font for HUD counters & keybind badges.
+	if _mono_font == null:
+		var sf := SystemFont.new()
+		sf.font_names = PackedStringArray(["Consolas", "Lucida Console", "Courier New"])
+		sf.font_weight = 700
+		sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+		var fv := FontVariation.new()
+		fv.base_font = sf
+		fv.spacing_glyph = 1
+		_mono_font = fv
+	return _mono_font
+
+
+func get_scaled_pickup_ammo(w_data: WeaponData) -> int:
+	if w_data.is_melee:
+		return 0
+	return maxi(1, int(roundf(float(w_data.pickup_total_ammo) * ammo_multiplier)))
 
 
 func get_weapon(weapon_id: GameConfig.WeaponId) -> WeaponData:
@@ -62,7 +371,6 @@ func get_starting_melee_for_team(team: GameConfig.Team) -> GameConfig.WeaponId:
 
 
 func _register_weapons() -> void:
-	# 1. Butterfly Knife (Gopnik starter melee)
 	var knife := WeaponData.new()
 	knife.id = GameConfig.WeaponId.BUTTERFLY_KNIFE
 	knife.display_name = "Butterfly Knife"
@@ -80,7 +388,6 @@ func _register_weapons() -> void:
 	knife.bot_preferred_range = 2.0
 	weapons[knife.id] = knife
 
-	# 2. Police Baton PR-73 (Russian Cop starter melee)
 	var baton := WeaponData.new()
 	baton.id = GameConfig.WeaponId.POLICE_BATON
 	baton.display_name = "Police Baton"
@@ -98,7 +405,6 @@ func _register_weapons() -> void:
 	baton.bot_preferred_range = 2.2
 	weapons[baton.id] = baton
 
-	# 3. M9 Beretta Pistol (Pickup)
 	var m9 := WeaponData.new()
 	m9.id = GameConfig.WeaponId.M9_BERETTA
 	m9.display_name = "M9 Beretta"
@@ -109,7 +415,7 @@ func _register_weapons() -> void:
 	m9.headshot_multiplier = 1.85
 	m9.pellets = 1
 	m9.spread_deg = 1.2
-	m9.max_range = 75.0
+	m9.max_range = 85.0
 	m9.fire_interval = 0.17
 	m9.reload_time = 1.35
 	m9.recoil_pitch = 1.4
@@ -119,10 +425,9 @@ func _register_weapons() -> void:
 	m9.sound_key = "m9_shot"
 	m9.pickup_color = Color(0.55, 0.65, 0.82)
 	m9.tracer_color = Color(1.0, 0.92, 0.62)
-	m9.bot_preferred_range = 16.0
+	m9.bot_preferred_range = 18.0
 	weapons[m9.id] = m9
 
-	# 4. AK-47 Rifle (Pickup)
 	var ak := WeaponData.new()
 	ak.id = GameConfig.WeaponId.AK47
 	ak.display_name = "AK-47"
@@ -133,7 +438,7 @@ func _register_weapons() -> void:
 	ak.headshot_multiplier = 1.8
 	ak.pellets = 1
 	ak.spread_deg = 2.4
-	ak.max_range = 95.0
+	ak.max_range = 115.0
 	ak.fire_interval = 0.105
 	ak.reload_time = 2.0
 	ak.recoil_pitch = 1.55
@@ -143,10 +448,9 @@ func _register_weapons() -> void:
 	ak.sound_key = "ak47_shot"
 	ak.pickup_color = Color(0.88, 0.62, 0.25)
 	ak.tracer_color = Color(1.0, 0.84, 0.42)
-	ak.bot_preferred_range = 20.0
+	ak.bot_preferred_range = 24.0
 	weapons[ak.id] = ak
 
-	# 5. Sawed-Off Shotgun (Pickup)
 	var shotty := WeaponData.new()
 	shotty.id = GameConfig.WeaponId.SAWED_OFF
 	shotty.display_name = "Sawed-Off Shotgun"
@@ -157,7 +461,7 @@ func _register_weapons() -> void:
 	shotty.headshot_multiplier = 1.5
 	shotty.pellets = 8
 	shotty.spread_deg = 6.8
-	shotty.max_range = 28.0
+	shotty.max_range = 30.0
 	shotty.fire_interval = 0.45
 	shotty.reload_time = 1.75
 	shotty.recoil_pitch = 4.2
@@ -170,7 +474,6 @@ func _register_weapons() -> void:
 	shotty.bot_preferred_range = 8.5
 	weapons[shotty.id] = shotty
 
-	# 6. Mosin-Nagant Rifle (Pickup)
 	var mosin := WeaponData.new()
 	mosin.id = GameConfig.WeaponId.MOSIN
 	mosin.display_name = "Mosin-Nagant"
@@ -181,7 +484,7 @@ func _register_weapons() -> void:
 	mosin.headshot_multiplier = 2.0
 	mosin.pellets = 1
 	mosin.spread_deg = 0.25
-	mosin.max_range = 140.0
+	mosin.max_range = 180.0
 	mosin.fire_interval = 1.05
 	mosin.reload_time = 2.2
 	mosin.recoil_pitch = 4.6
@@ -191,7 +494,7 @@ func _register_weapons() -> void:
 	mosin.sound_key = "mosin_shot"
 	mosin.pickup_color = Color(0.68, 0.84, 0.42)
 	mosin.tracer_color = Color(1.0, 0.96, 0.78)
-	mosin.bot_preferred_range = 26.0
+	mosin.bot_preferred_range = 34.0
 	weapons[mosin.id] = mosin
 
 
@@ -226,57 +529,29 @@ func _register_maps() -> void:
 		{
 			"id": "courtyard",
 			"name": "Dvor (Courtyard)",
-			"subtitle": "Soviet Playground Enclosed by Panel Blocks",
+			"size_tag": "SMALL",
+			"subtitle": "Dense Soviet courtyard with playground, vans, garages & panel blocks.",
 			"scene_path": "res://scenes/maps/map_courtyard.tscn",
 		},
 		{
 			"id": "apartments",
 			"name": "Khrushchevka (Interior)",
-			"subtitle": "One-Story Soviet Flats with Prokhodnyye Rooms",
+			"size_tag": "SMALL CQB",
+			"subtitle": "One-story Soviet apartment building with adjoining prokhodnyye rooms.",
 			"scene_path": "res://scenes/maps/map_apartments.tscn",
 		},
+		{
+			"id": "forest",
+			"name": "Les (Taiga Forest)",
+			"size_tag": "MEDIUM",
+			"subtitle": "Misty Russian birch & pine woods with hunting cabin, timber piles & truck.",
+			"scene_path": "res://scenes/maps/map_forest.tscn",
+		},
+		{
+			"id": "airport",
+			"name": "Aeroport (Terminal)",
+			"size_tag": "LARGE (2X)",
+			"subtitle": "Huge Soviet airport terminal: Check-In, Baggage Claim, Duty-Free, VIP & Gates.",
+			"scene_path": "res://scenes/maps/map_airport.tscn",
+		},
 	]
-
-
-func _ensure_input_actions() -> void:
-	_bind_key("move_forward", KEY_W)
-	_bind_key("move_back", KEY_S)
-	_bind_key("move_left", KEY_A)
-	_bind_key("move_right", KEY_D)
-	_bind_key("jump", KEY_SPACE)
-	_bind_key("sprint", KEY_SHIFT)
-	_bind_key("crouch", KEY_CTRL)
-	_bind_key("reload", KEY_R)
-	_bind_key("interact", KEY_E)
-	_bind_key("slot_melee", KEY_1)
-	_bind_key("slot_primary", KEY_2)
-	_bind_key("use_cigarette", KEY_3)
-	_bind_key("use_cigarette", KEY_C)
-	_bind_key("use_vodka", KEY_4)
-	_bind_key("use_vodka", KEY_V)
-	_bind_key("scoreboard", KEY_TAB)
-	_bind_key("pause", KEY_ESCAPE)
-	_bind_mouse("fire", MOUSE_BUTTON_LEFT)
-	_bind_mouse("alt_action", MOUSE_BUTTON_RIGHT)
-
-
-func _bind_key(action_name: String, keycode: Key) -> void:
-	if not InputMap.has_action(action_name):
-		InputMap.add_action(action_name)
-	for existing: InputEvent in InputMap.action_get_events(action_name):
-		if existing is InputEventKey and (existing as InputEventKey).physical_keycode == keycode:
-			return
-	var ev := InputEventKey.new()
-	ev.physical_keycode = keycode
-	InputMap.action_add_event(action_name, ev)
-
-
-func _bind_mouse(action_name: String, button: MouseButton) -> void:
-	if not InputMap.has_action(action_name):
-		InputMap.add_action(action_name)
-	for existing: InputEvent in InputMap.action_get_events(action_name):
-		if existing is InputEventMouseButton and (existing as InputEventMouseButton).button_index == button:
-			return
-	var ev := InputEventMouseButton.new()
-	ev.button_index = button
-	InputMap.action_add_event(action_name, ev)

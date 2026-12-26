@@ -1,25 +1,28 @@
 class_name Combatant
 extends CharacterBody3D
-## Base 3D combatant shared by both the human FPS Player and AI Bots.
+## Base 3D combatant shared by the human FPS Player, AI Bots, and LAN RemoteCombatants.
 ## Owns health, single-firearm + starter-melee inventory, Cigarettes/Vodka healing,
 ## hitscan/melee combat, and visual character representation.
 
 signal died(victim: Combatant, killer: Combatant, weapon_name: String, is_headshot: bool)
 signal damaged(victim: Combatant, attacker: Combatant, amount: float, is_headshot: bool)
 signal hit_confirmed(target: Combatant, is_headshot: bool, is_kill: bool)
+signal shot_visualized(shooter: Combatant, weapon_id: GameConfig.WeaponId, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray)
 signal inventory_changed()
 signal status_message(msg: String)
 
 var combatant_id: int = 0
+var owner_peer_id: int = 0   # 0 for AI bots, >= 1 for human peers (1 = host)
 var display_name: String = "Gopnik"
 var team: GameConfig.Team = GameConfig.Team.GOPNIKS
 var variant_index: int = 0
-var is_human: bool = false
+var is_human: bool = false   # True only for the locally controlled PlayerController
 var match_mode: GameConfig.GameMode = GameConfig.GameMode.FREE_FOR_ALL
 
 # Vitals & score
 var is_alive: bool = false
 var health: float = GameConfig.MAX_HEALTH
+var max_health: float = GameConfig.MAX_HEALTH
 var kills: int = 0
 var deaths: int = 0
 var respawn_timer: float = 0.0
@@ -37,9 +40,9 @@ var fire_cooldown: float = 0.0
 var is_reloading: bool = false
 var reload_timer: float = 0.0
 
-# Consumables (Cigarettes & Vodka)
-var cigarettes_count: int = 0
-var vodka_count: int = 0
+# Single healing consumable slot: holds EITHER Cigarettes OR a Vodka bottle
+var has_consumable: bool = false
+var held_consumable_id: GameConfig.ConsumableId = GameConfig.ConsumableId.CIGARETTE
 var is_consuming: bool = false
 var consuming_id: GameConfig.ConsumableId = GameConfig.ConsumableId.CIGARETTE
 var consume_timer: float = 0.0
@@ -72,13 +75,16 @@ func _ready() -> void:
 	add_child(visuals)
 
 
-func setup(p_id: int, p_name: String, p_team: GameConfig.Team, p_variant: int, p_human: bool, p_mode: GameConfig.GameMode) -> void:
+func setup(p_id: int, p_name: String, p_team: GameConfig.Team, p_variant: int, p_human: bool, p_mode: GameConfig.GameMode, p_peer_id: int = 0) -> void:
 	combatant_id = p_id
+	owner_peer_id = p_peer_id
 	display_name = p_name
 	team = p_team
 	variant_index = p_variant
 	is_human = p_human
 	match_mode = p_mode
+	max_health = GameState.starting_health
+	health = max_health
 	melee_weapon_id = GameState.get_starting_melee_for_team(team)
 
 	if visuals != null:
@@ -90,7 +96,8 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	global_position = pos
 	rotation = Vector3(0.0, yaw, 0.0)
 	velocity = Vector3.ZERO
-	health = GameConfig.MAX_HEALTH
+	max_health = GameState.starting_health
+	health = max_health
 	is_alive = true
 	respawn_timer = 0.0
 	is_crouching = false
@@ -105,8 +112,7 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	is_reloading = false
 	reload_timer = 0.0
 
-	cigarettes_count = 0
-	vodka_count = 0
+	has_consumable = false
 	is_consuming = false
 	consume_timer = 0.0
 
@@ -193,7 +199,6 @@ func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false)
 		return false
 
 	# Players can only hold ONE picked-up firearm at a time.
-	# Auto-pickup if unarmed or empty; require explicit swap (force_swap) if already armed.
 	if has_primary and get_primary_total_ammo() > 0 and not force_swap:
 		return false
 
@@ -201,8 +206,9 @@ func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false)
 	is_reloading = false
 	has_primary = true
 	primary_weapon_id = weapon_id
-	primary_mag_ammo = mini(w_data.mag_size, w_data.pickup_total_ammo)
-	primary_reserve_ammo = maxi(0, w_data.pickup_total_ammo - primary_mag_ammo)
+	var total_ammo := GameState.get_scaled_pickup_ammo(w_data)
+	primary_mag_ammo = mini(w_data.mag_size, total_ammo)
+	primary_reserve_ammo = maxi(0, total_ammo - primary_mag_ammo)
 	using_primary = true
 	fire_cooldown = 0.20
 
@@ -210,24 +216,24 @@ func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false)
 		visuals.set_held_weapon(primary_weapon_id)
 	if is_human:
 		AudioSynth.play_2d("pickup", -2.0)
-	status_message.emit("Picked up %s (%d ammo)" % [w_data.display_name, w_data.pickup_total_ammo])
+	status_message.emit("Picked up %s (%d ammo)" % [w_data.display_name, total_ammo])
 	_on_weapon_visual_changed()
 	inventory_changed.emit()
 	return true
 
 
-func try_pickup_consumable(consumable_id: GameConfig.ConsumableId) -> bool:
+func try_pickup_consumable(consumable_id: GameConfig.ConsumableId, force_swap: bool = false) -> bool:
 	if not is_alive:
 		return false
+	# Player can only carry ONE consumable at a time (either Cigarette OR Vodka)
+	if has_consumable:
+		if not force_swap or held_consumable_id == consumable_id:
+			return false
+		cancel_consumable()
+
+	has_consumable = true
+	held_consumable_id = consumable_id
 	var c_data := GameState.get_consumable(consumable_id)
-	if consumable_id == GameConfig.ConsumableId.CIGARETTE:
-		if cigarettes_count >= GameConfig.MAX_CIGARETTES:
-			return false
-		cigarettes_count += 1
-	else:
-		if vodka_count >= GameConfig.MAX_VODKA:
-			return false
-		vodka_count += 1
 
 	if is_human:
 		AudioSynth.play_2d("pickup", -3.0)
@@ -287,38 +293,31 @@ func _finish_reload() -> void:
 	inventory_changed.emit()
 
 
-func start_consumable(consumable_id: GameConfig.ConsumableId) -> bool:
-	if not is_alive or is_consuming:
+func start_held_consumable() -> bool:
+	if not is_alive or is_consuming or not has_consumable:
 		return false
-	if health >= GameConfig.MAX_HEALTH:
+	if health >= max_health:
 		if is_human:
 			status_message.emit("Health is already full!")
 		return false
 
-	if consumable_id == GameConfig.ConsumableId.CIGARETTE:
-		if cigarettes_count <= 0:
-			return false
-	else:
-		if vodka_count <= 0:
-			return false
-
-	var c_data := GameState.get_consumable(consumable_id)
+	var c_data := GameState.get_consumable(held_consumable_id)
 	is_reloading = false
 	_on_reload_state_changed(false)
 	is_consuming = true
-	consuming_id = consumable_id
+	consuming_id = held_consumable_id
 	consume_duration = c_data.use_duration
 	consume_timer = 0.0
 	_consume_sound_timer = 0.15
 
 	if visuals != null:
-		visuals.set_held_consumable(consumable_id)
+		visuals.set_held_consumable(consuming_id)
 	if is_human:
 		AudioSynth.play_2d(c_data.sound_key, -2.0)
 	else:
 		AudioSynth.play_3d(c_data.sound_key, global_position, -4.0, 22.0)
 
-	_on_consumable_started(consumable_id)
+	_on_consumable_started(consuming_id)
 	inventory_changed.emit()
 	return true
 
@@ -350,12 +349,11 @@ func _tick_consumable(delta: float) -> void:
 	if consume_timer >= consume_duration:
 		var c_data := GameState.get_consumable(consuming_id)
 		if consuming_id == GameConfig.ConsumableId.CIGARETTE:
-			cigarettes_count = maxi(0, cigarettes_count - 1)
 			TracerEffect.spawn_smoke(get_tree().current_scene, get_eye_position() + (-global_transform.basis.z * 0.45))
-		else:
-			vodka_count = maxi(0, vodka_count - 1)
+		has_consumable = false
 
-		health = minf(GameConfig.MAX_HEALTH, health + c_data.heal_amount)
+		var heal_amt := max_health if consuming_id == GameConfig.ConsumableId.VODKA else c_data.heal_amount
+		health = minf(max_health, health + heal_amt)
 		is_consuming = false
 		consume_timer = 0.0
 
@@ -380,6 +378,32 @@ func get_move_speed_multiplier() -> float:
 	return 1.0
 
 
+func serialize_snapshot() -> Dictionary:
+	return {
+		"id": combatant_id,
+		"pos": global_position,
+		"yaw": rotation.y,
+		"alive": is_alive,
+		"hp": health,
+		"kills": kills,
+		"deaths": deaths,
+		"crouch": is_crouching,
+		"respawn": respawn_timer,
+		"wpn": int(get_active_weapon_id()),
+		"has_pri": has_primary,
+		"pri_wpn": int(primary_weapon_id),
+		"mag": primary_mag_ammo,
+		"res": primary_reserve_ammo,
+		"use_pri": using_primary,
+		"reload": is_reloading,
+		"has_cons": has_consumable,
+		"held_cons": int(held_consumable_id),
+		"consuming": is_consuming,
+		"cons_id": int(consuming_id),
+		"cons_prog": get_consumable_progress(),
+	}
+
+
 # ============================================================================
 # FIRING, MELEE & DAMAGE RESOLUTION
 # ============================================================================
@@ -388,7 +412,6 @@ func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
 	if not is_alive or fire_cooldown > 0.0 or is_reloading:
 		return false
 	if is_consuming:
-		# Trying to shoot cancels healing so player can defend themselves
 		cancel_consumable()
 		return false
 
@@ -413,7 +436,7 @@ func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
 	if is_human:
 		AudioSynth.play_2d(w_data.sound_key, -2.0 if not w_data.is_melee else -4.0)
 	else:
-		AudioSynth.play_3d(w_data.sound_key, get_eye_position(), -2.0, 48.0)
+		AudioSynth.play_3d(w_data.sound_key, get_eye_position(), -2.0, 56.0)
 
 	_on_weapon_fired(w_data)
 
@@ -421,7 +444,6 @@ func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
 		_perform_melee_attack(aim_origin, aim_dir, w_data)
 	else:
 		_perform_firearm_attack(aim_origin, aim_dir, w_data)
-		# Auto-reload or auto-drop to melee when empty
 		if primary_mag_ammo <= 0:
 			if primary_reserve_ammo > 0:
 				start_reload()
@@ -443,7 +465,6 @@ func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weapon
 	var hit_target: Combatant = null
 	var hit_pos := aim_origin + aim_dir * w_data.max_range
 
-	# Slightly forgiving 3-ray fan so close-range knife/baton slashes feel responsive
 	var offsets: Array[float] = [0.0, -5.0, 5.0]
 	for deg_off: float in offsets:
 		var dir := aim_dir.rotated(Vector3.UP, deg_to_rad(deg_off)).normalized()
@@ -469,6 +490,9 @@ func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weapon
 		TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
 		var killed := hit_target.take_damage(dmg, self, w_data.short_name, is_head)
 		hit_confirmed.emit(hit_target, is_head, killed)
+		shot_visualized.emit(self, w_data.id, aim_origin, PackedVector3Array([hit_pos]), PackedByteArray([1]))
+	else:
+		shot_visualized.emit(self, w_data.id, aim_origin, PackedVector3Array(), PackedByteArray())
 
 
 func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: WeaponData) -> void:
@@ -477,7 +501,6 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 	var any_headshot := false
 	var any_kill := false
 
-	# Visual muzzle origin slightly below & right of camera eye
 	var right_vec := aim_dir.cross(Vector3.UP)
 	if right_vec.length_squared() < 0.001:
 		right_vec = Vector3.RIGHT
@@ -485,6 +508,9 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 		right_vec = right_vec.normalized()
 	var up_vec := right_vec.cross(aim_dir).normalized()
 	var tracer_start := aim_origin + right_vec * 0.16 - up_vec * 0.10 + aim_dir * 0.45
+
+	var hit_points := PackedVector3Array()
+	var flesh_flags := PackedByteArray()
 
 	for _p in range(w_data.pellets):
 		var spread_rad := deg_to_rad(w_data.spread_deg)
@@ -501,6 +527,7 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 		)
 		var result := space_state.intersect_ray(query)
 		var hit_pos := end_pos
+		var is_flesh_byte := 0
 
 		if not result.is_empty():
 			hit_pos = result["position"]
@@ -514,11 +541,16 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 					any_hit_target = victim
 					any_headshot = any_headshot or is_head
 					any_kill = any_kill or killed
+					is_flesh_byte = 1
 					TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
 			else:
 				TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, false)
 
+		hit_points.append(hit_pos)
+		flesh_flags.append(is_flesh_byte)
 		TracerEffect.spawn_tracer(get_tree().current_scene, tracer_start, hit_pos, w_data.tracer_color)
+
+	shot_visualized.emit(self, w_data.id, tracer_start, hit_points, flesh_flags)
 
 	if any_hit_target != null:
 		hit_confirmed.emit(any_hit_target, any_headshot, any_kill)
