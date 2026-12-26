@@ -13,6 +13,7 @@ enum Screen {
 	LAN,
 	GAMEPLAY,
 	VIDEO,
+	SOUND,
 	CONTROLS,
 }
 
@@ -74,6 +75,12 @@ var _video_ps2_check: CheckButton
 var _video_res_option: OptionButton
 var _video_mode_option: OptionButton
 var _video_status_lbl: Label
+
+# Sound Settings widgets
+var _sound_master_slider: HSlider
+var _sound_music_slider: HSlider
+var _sound_fx_slider: HSlider
+var _sound_status_lbl: Label
 
 # Keybind Rebinding widgets
 var _keybind_buttons: Dictionary = {}
@@ -307,6 +314,7 @@ func _build_ui_screens() -> void:
 	_screens[Screen.LAN] = _build_lan_screen()
 	_screens[Screen.GAMEPLAY] = _build_gameplay_settings_screen()
 	_screens[Screen.VIDEO] = _build_video_settings_screen()
+	_screens[Screen.SOUND] = _build_sound_settings_screen()
 	_screens[Screen.CONTROLS] = _build_controls_screen()
 
 
@@ -377,14 +385,14 @@ func _build_home_screen() -> Control:
 	var stack := VBoxContainer.new()
 	stack.anchor_left = 0.5
 	stack.anchor_right = 0.5
-	stack.anchor_top = 0.50
-	stack.anchor_bottom = 0.92
+	stack.anchor_top = 0.44
+	stack.anchor_bottom = 0.93
 	stack.offset_left = -210.0
 	stack.offset_right = 210.0
 	stack.offset_top = 0.0
 	stack.offset_bottom = 0.0
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	stack.add_theme_constant_override("separation", 12)
+	stack.add_theme_constant_override("separation", 10)
 	layer.add_child(stack)
 
 	var btn_sp := _make_mc_button("Singleplayer", true)
@@ -410,24 +418,28 @@ func _build_home_screen() -> Control:
 	btn_video.pressed.connect(func() -> void: _show_screen(Screen.VIDEO))
 	row_settings.add_child(btn_video)
 
-	# Half-and-half row 2: Controls & Keybinds | Quit Game
-	var row_bottom := HBoxContainer.new()
-	row_bottom.add_theme_constant_override("separation", 10)
-	stack.add_child(row_bottom)
+	# Half-and-half row 2: Sound Settings | Controls & Keybinds
+	var row_audio_ctrl := HBoxContainer.new()
+	row_audio_ctrl.add_theme_constant_override("separation", 10)
+	stack.add_child(row_audio_ctrl)
+
+	var btn_sound := _make_mc_button("Sound Settings...", false)
+	btn_sound.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_sound.pressed.connect(func() -> void: _show_screen(Screen.SOUND))
+	row_audio_ctrl.add_child(btn_sound)
 
 	var btn_controls := _make_mc_button("Controls & Keybinds", false)
 	btn_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_controls.pressed.connect(func() -> void: _show_screen(Screen.CONTROLS))
-	row_bottom.add_child(btn_controls)
+	row_audio_ctrl.add_child(btn_controls)
 
 	var btn_quit := _make_mc_button("Quit Game", false)
-	btn_quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_mc_button(btn_quit, Color(0.36, 0.14, 0.14, 0.94), Color(0.52, 0.19, 0.18, 0.98))
 	btn_quit.pressed.connect(func() -> void:
 		NetworkManager.leave_lan()
 		get_tree().quit()
 	)
-	row_bottom.add_child(btn_quit)
+	stack.add_child(btn_quit)
 
 	# Bottom-Left & Bottom-Right Classic Footer
 	var ver_lbl := Label.new()
@@ -768,7 +780,7 @@ func _build_lan_screen() -> Control:
 # ============================================================================
 
 func _build_gameplay_settings_screen() -> Control:
-	var shell := _build_subscreen_shell("GAMEPLAY & AUDIO SETTINGS (PRE-MATCH ONLY)", 860.0, 520.0)
+	var shell := _build_subscreen_shell("GAMEPLAY SETTINGS (PRE-MATCH ONLY)", 860.0, 520.0)
 	var body: VBoxContainer = shell["body"]
 
 	var top := HBoxContainer.new()
@@ -839,10 +851,6 @@ func _build_gameplay_settings_screen() -> Control:
 	)
 	_add_setting_slider(grid, "mouse_sens", "Mouse Sensitivity", 0.8, 6.0, 0.2, GameState.mouse_sensitivity * 1000.0, "%.1f", func(v: float) -> void:
 		GameState.mouse_sensitivity = v / 1000.0
-		GameState.save_user_settings()
-	)
-	_add_setting_slider(grid, "music_vol", "Music & Ambient Volume", 0.0, 100.0, 5.0, GameState.music_volume * 100.0, "%.0f%%", func(v: float) -> void:
-		MusicPlayer.set_music_volume(v / 100.0)
 		GameState.save_user_settings()
 	)
 
@@ -967,6 +975,127 @@ func _apply_and_save_video() -> void:
 func _update_video_status(txt: String) -> void:
 	if _video_status_lbl != null:
 		_video_status_lbl.text = txt
+
+
+# ============================================================================
+# SUB-SCREEN 5: SOUND SETTINGS (MASTER, MUSIC, FX)
+# ============================================================================
+
+func _build_sound_settings_screen() -> Control:
+	var shell := _build_subscreen_shell("SOUND SETTINGS", 600.0, 420.0)
+	var body: VBoxContainer = shell["body"]
+
+	var note := Label.new()
+	note.text = "Adjust overall volume, Soviet music & ambience, and weapon/combat sound effects."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 12)
+	note.modulate = Color(0.78, 0.80, 0.76)
+	body.add_child(note)
+
+	body.add_child(HSeparator.new())
+
+	_sound_master_slider = _add_sound_slider(body, "Master Volume", GameState.master_volume * 100.0, func(v: float) -> void:
+		GameState.master_volume = v / 100.0
+		GameState.apply_audio_settings()
+		GameState.save_user_settings()
+		_update_sound_status("Master Volume: %.0f%% (Saved)" % v)
+	)
+
+	_sound_music_slider = _add_sound_slider(body, "Music Volume", GameState.music_volume * 100.0, func(v: float) -> void:
+		GameState.music_volume = v / 100.0
+		GameState.apply_audio_settings()
+		GameState.save_user_settings()
+		_update_sound_status("Music Volume: %.0f%% (Saved)" % v)
+	)
+
+	_sound_fx_slider = _add_sound_slider(body, "FX Volume", GameState.fx_volume * 100.0, func(v: float) -> void:
+		GameState.fx_volume = v / 100.0
+		GameState.apply_audio_settings()
+		GameState.save_user_settings()
+		_update_sound_status("FX Volume: %.0f%% (Saved)" % v)
+	)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(spacer)
+
+	_sound_status_lbl = Label.new()
+	_sound_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sound_status_lbl.add_theme_font_size_override("font_size", 13)
+	_sound_status_lbl.modulate = Color(0.70, 0.90, 0.72)
+	body.add_child(_sound_status_lbl)
+	_update_sound_status("Audio settings saved automatically.")
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	body.add_child(btn_row)
+
+	var test_fx_btn := _make_mc_button("TEST FX SOUND", false)
+	test_fx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_mc_button(test_fx_btn, Color(0.18, 0.36, 0.24, 0.96), Color(0.24, 0.48, 0.30, 0.98), Color(0.68, 0.84, 0.64))
+	test_fx_btn.pressed.connect(func() -> void:
+		AudioSynth.play_2d("ak47_shot", -4.0, 0.04)
+		_update_sound_status("Playing FX preview...")
+	)
+	btn_row.add_child(test_fx_btn)
+
+	var reset_btn := _make_mc_button("RESET AUDIO DEFAULTS", false)
+	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_mc_button(reset_btn, Color(0.42, 0.24, 0.12, 0.96), Color(0.56, 0.32, 0.16, 0.98), Color(0.95, 0.76, 0.34))
+	reset_btn.pressed.connect(func() -> void:
+		GameState.reset_audio_defaults()
+		_sound_master_slider.set_value_no_signal(GameState.master_volume * 100.0)
+		_sound_music_slider.set_value_no_signal(GameState.music_volume * 100.0)
+		_sound_fx_slider.set_value_no_signal(GameState.fx_volume * 100.0)
+		_sound_master_slider.value_changed.emit(_sound_master_slider.value)
+		_sound_music_slider.value_changed.emit(_sound_music_slider.value)
+		_sound_fx_slider.value_changed.emit(_sound_fx_slider.value)
+		AudioSynth.play_2d("pickup", -5.0)
+		_update_sound_status("Audio levels reset to default!")
+	)
+	btn_row.add_child(reset_btn)
+
+	return shell["root"]
+
+
+func _add_sound_slider(parent: VBoxContainer, title: String, initial_pct: float, on_change: Callable) -> HSlider:
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 6)
+	parent.add_child(box)
+
+	var header := HBoxContainer.new()
+	box.add_child(header)
+
+	var lbl := Label.new()
+	lbl.text = title
+	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(lbl)
+
+	var val_lbl := Label.new()
+	val_lbl.text = "%.0f%%" % initial_pct
+	val_lbl.add_theme_font_override("font", GameState.get_mono_font())
+	val_lbl.add_theme_font_size_override("font_size", 15)
+	val_lbl.modulate = Color(0.96, 0.84, 0.42)
+	header.add_child(val_lbl)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 100.0
+	slider.step = 1.0
+	slider.value = initial_pct
+	slider.value_changed.connect(func(v: float) -> void:
+		val_lbl.text = "%.0f%%" % v
+		on_change.call(v)
+	)
+	box.add_child(slider)
+	return slider
+
+
+func _update_sound_status(txt: String) -> void:
+	if _sound_status_lbl != null:
+		_sound_status_lbl.text = txt
 
 
 # ============================================================================

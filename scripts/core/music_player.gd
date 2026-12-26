@@ -75,6 +75,8 @@ func _process(delta: float) -> void:
 func _apply_volumes() -> void:
 	var active := _get_active_player()
 	var inactive := _get_inactive_player()
+	if active == null or inactive == null:
+		return
 
 	var in_lin := _volume_linear * _fade_progress
 	var out_lin := _volume_linear * (1.0 - _fade_progress)

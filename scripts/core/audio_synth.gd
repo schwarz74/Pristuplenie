@@ -19,6 +19,8 @@ func play_2d(sound_key: String, volume_db: float = 0.0, pitch_jitter: float = 0.
 	player.stream = stream
 	player.volume_db = volume_db
 	player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
+	if AudioServer.get_bus_index("FX") != -1:
+		player.bus = &"FX"
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
@@ -33,6 +35,8 @@ func play_3d(sound_key: String, world_pos: Vector3, volume_db: float = 0.0, max_
 	player.volume_db = volume_db
 	player.max_distance = max_distance
 	player.pitch_scale = randf_range(0.94, 1.06)
+	if AudioServer.get_bus_index("FX") != -1:
+		player.bus = &"FX"
 	get_tree().current_scene.add_child(player)
 	player.global_position = world_pos
 	player.finished.connect(player.queue_free)

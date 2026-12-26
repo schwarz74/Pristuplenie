@@ -9,7 +9,9 @@ signal restart_requested()
 signal main_menu_requested()
 
 var _sens_label: Label
+var _master_label: Label
 var _music_label: Label
+var _fx_label: Label
 var _btn_restart: Button
 var _btn_menu: Button
 
@@ -33,10 +35,10 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -210.0
-	panel.offset_right = 210.0
-	panel.offset_top = -225.0
-	panel.offset_bottom = 225.0
+	panel.offset_left = -215.0
+	panel.offset_right = 215.0
+	panel.offset_top = -275.0
+	panel.offset_bottom = 275.0
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.09, 0.10, 0.95)
 	style.border_color = Color(0.68, 0.56, 0.32)
@@ -82,21 +84,56 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(slider)
 
+	_master_label = Label.new()
+	_master_label.text = "Master Volume: %.0f%%" % (GameState.master_volume * 100.0)
+	vbox.add_child(_master_label)
+
+	var master_slider := HSlider.new()
+	master_slider.min_value = 0.0
+	master_slider.max_value = 100.0
+	master_slider.step = 1.0
+	master_slider.value = GameState.master_volume * 100.0
+	master_slider.value_changed.connect(func(v: float) -> void:
+		GameState.master_volume = v / 100.0
+		GameState.apply_audio_settings()
+		GameState.save_user_settings()
+		_master_label.text = "Master Volume: %.0f%%" % v
+	)
+	vbox.add_child(master_slider)
+
 	_music_label = Label.new()
-	_music_label.text = "Music / Ambient Volume: %.0f%%" % (GameState.music_volume * 100.0)
+	_music_label.text = "Music Volume: %.0f%%" % (GameState.music_volume * 100.0)
 	vbox.add_child(_music_label)
 
 	var music_slider := HSlider.new()
 	music_slider.min_value = 0.0
 	music_slider.max_value = 100.0
-	music_slider.step = 5.0
+	music_slider.step = 1.0
 	music_slider.value = GameState.music_volume * 100.0
 	music_slider.value_changed.connect(func(v: float) -> void:
-		MusicPlayer.set_music_volume(v / 100.0)
+		GameState.music_volume = v / 100.0
+		GameState.apply_audio_settings()
 		GameState.save_user_settings()
-		_music_label.text = "Music / Ambient Volume: %.0f%%" % v
+		_music_label.text = "Music Volume: %.0f%%" % v
 	)
 	vbox.add_child(music_slider)
+
+	_fx_label = Label.new()
+	_fx_label.text = "FX Volume: %.0f%%" % (GameState.fx_volume * 100.0)
+	vbox.add_child(_fx_label)
+
+	var fx_slider := HSlider.new()
+	fx_slider.min_value = 0.0
+	fx_slider.max_value = 100.0
+	fx_slider.step = 1.0
+	fx_slider.value = GameState.fx_volume * 100.0
+	fx_slider.value_changed.connect(func(v: float) -> void:
+		GameState.fx_volume = v / 100.0
+		GameState.apply_audio_settings()
+		GameState.save_user_settings()
+		_fx_label.text = "FX Volume: %.0f%%" % v
+	)
+	vbox.add_child(fx_slider)
 
 	var note := Label.new()
 	note.text = "Gameplay, Video & Keybind settings are configured in the Main Menu."

@@ -18,8 +18,9 @@ var mouse_sensitivity: float = 0.0024
 var ps2_filter_enabled: bool = true
 var resolution_index: int = 2 # Default 1280x720
 var display_mode: GameConfig.DisplayMode = GameConfig.DisplayMode.WINDOWED
-var master_volume_db: float = -4.0
-var music_volume: float = 0.65 # Linear 0.0 .. 1.0
+var master_volume: float = 0.80 # Linear 0.0 .. 1.0
+var music_volume: float = 0.65  # Linear 0.0 .. 1.0
+var fx_volume: float = 0.85     # Linear 0.0 .. 1.0
 
 # Gameplay settings (altered ONLY from Main Menu -> Gameplay Settings tab;
 # broadcast by the Host to all LAN peers when launching a match).
@@ -76,12 +77,51 @@ const PICKUP_CONSUMABLE_POOL: Array[GameConfig.ConsumableId] = [
 
 func _ready() -> void:
 	_apply_default_input_actions()
+	_ensure_audio_buses()
 	load_user_settings()
 	apply_video_settings()
+	apply_audio_settings()
 	_register_weapons()
 	_register_consumables()
 	_register_maps()
-	AudioServer.set_bus_volume_db(0, master_volume_db)
+
+
+func _ensure_audio_buses() -> void:
+	if AudioServer.get_bus_index("FX") == -1:
+		var idx := AudioServer.bus_count
+		AudioServer.add_bus(idx)
+		AudioServer.set_bus_name(idx, "FX")
+		AudioServer.set_bus_send(idx, "Master")
+
+
+func apply_audio_settings() -> void:
+	_ensure_audio_buses()
+	master_volume = clampf(master_volume, 0.0, 1.0)
+	music_volume = clampf(music_volume, 0.0, 1.0)
+	fx_volume = clampf(fx_volume, 0.0, 1.0)
+
+	# Master bus (bus 0) scales both music and sound effects
+	AudioServer.set_bus_mute(0, master_volume <= 0.001)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.0005, master_volume)))
+
+	# FX bus scales all 2D & 3D synthesized sound effects
+	var fx_idx := AudioServer.get_bus_index("FX")
+	if fx_idx != -1:
+		AudioServer.set_bus_mute(fx_idx, fx_volume <= 0.001)
+		AudioServer.set_bus_volume_db(fx_idx, linear_to_db(maxf(0.0005, fx_volume)))
+
+	# MusicPlayer handles its own smooth crossfade volume
+	var mp := get_tree().root.get_node_or_null("MusicPlayer") if get_tree() != null else null
+	if mp != null and mp.has_method("set_music_volume"):
+		mp.call("set_music_volume", music_volume)
+
+
+func reset_audio_defaults() -> void:
+	master_volume = 0.80
+	music_volume = 0.65
+	fx_volume = 0.85
+	apply_audio_settings()
+	save_user_settings()
 
 
 func apply_video_settings() -> void:
@@ -219,7 +259,9 @@ func save_user_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("user", "player_name", player_name)
 	cfg.set_value("user", "mouse_sensitivity", mouse_sensitivity)
-	cfg.set_value("user", "music_volume", music_volume)
+	cfg.set_value("audio", "master_volume", master_volume)
+	cfg.set_value("audio", "music_volume", music_volume)
+	cfg.set_value("audio", "fx_volume", fx_volume)
 	cfg.set_value("video", "ps2_filter_enabled", ps2_filter_enabled)
 	cfg.set_value("video", "resolution_index", resolution_index)
 	cfg.set_value("video", "display_mode", int(display_mode))
@@ -248,7 +290,9 @@ func load_user_settings() -> void:
 		return
 	player_name = str(cfg.get_value("user", "player_name", player_name))
 	mouse_sensitivity = float(cfg.get_value("user", "mouse_sensitivity", mouse_sensitivity))
-	music_volume = clampf(float(cfg.get_value("user", "music_volume", music_volume)), 0.0, 1.0)
+	master_volume = clampf(float(cfg.get_value("audio", "master_volume", master_volume)), 0.0, 1.0)
+	music_volume = clampf(float(cfg.get_value("audio", "music_volume", cfg.get_value("user", "music_volume", music_volume))), 0.0, 1.0)
+	fx_volume = clampf(float(cfg.get_value("audio", "fx_volume", fx_volume)), 0.0, 1.0)
 	ps2_filter_enabled = bool(cfg.get_value("video", "ps2_filter_enabled", cfg.get_value("user", "ps2_filter_enabled", ps2_filter_enabled)))
 	resolution_index = clampi(int(cfg.get_value("video", "resolution_index", resolution_index)), 0, GameConfig.VIDEO_RESOLUTIONS.size() - 1)
 	display_mode = clampi(int(cfg.get_value("video", "display_mode", int(display_mode))), 0, 2) as GameConfig.DisplayMode
