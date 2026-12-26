@@ -244,12 +244,15 @@ func _define_spawns_and_nav() -> void:
 		Vector3(7.5, 0.2, 18.0),      # South pines
 	]
 
-	# Waypoint network covering all 3 forest lanes + cabin pass-through
+	# Waypoint network covering all 3 forest lanes, lookout tower ramp + cabin pass-through
 	var nw := add_waypoint(Vector3(-17.0, 0.2, -19.0))
 	var n := add_waypoint(Vector3(-1.0, 0.2, -21.0))
 	var ne := add_waypoint(Vector3(14.5, 0.2, -20.0))
 	var w_mid_n := add_waypoint(Vector3(-16.5, 0.2, -10.0))
-	var w_mid_s := add_waypoint(Vector3(-16.5, 0.2, 6.0))
+	var w_tower_bypass := add_waypoint(Vector3(-12.2, 0.2, -1.5))
+	var w_mid_s := add_waypoint(Vector3(-16.5, 0.2, 7.2))
+	var w_ramp_mid := add_waypoint(Vector3(-16.5, 1.15, 4.3))
+	var w_tower_top := add_waypoint(Vector3(-16.5, 2.20, -1.2))
 	var sw := add_waypoint(Vector3(-17.0, 0.2, 19.0))
 	var s := add_waypoint(Vector3(-2.0, 0.2, 20.5))
 	var se := add_waypoint(Vector3(14.5, 0.2, 20.0))
@@ -269,7 +272,10 @@ func _define_spawns_and_nav() -> void:
 	connect_waypoints(nw, n)
 	connect_waypoints(n, ne)
 	connect_waypoints(nw, w_mid_n)
-	connect_waypoints(w_mid_n, w_mid_s)
+	connect_waypoints(w_mid_n, w_tower_bypass)
+	connect_waypoints(w_tower_bypass, w_mid_s)
+	connect_waypoints(w_mid_s, w_ramp_mid)
+	connect_waypoints(w_ramp_mid, w_tower_top)
 	connect_waypoints(w_mid_s, sw)
 	connect_waypoints(sw, s)
 	connect_waypoints(s, se)

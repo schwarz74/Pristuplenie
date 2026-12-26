@@ -52,6 +52,9 @@ var _consume_sound_timer: float = 0.0
 # Movement state
 var is_crouching: bool = false
 
+const STAND_CAPSULE_HEIGHT: float = 1.78
+const CROUCH_CAPSULE_HEIGHT: float = 1.24
+
 # Child nodes
 var collision_shape: CollisionShape3D
 var visuals: CharacterVisuals
@@ -119,6 +122,9 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	collision_layer = GameConfig.LAYER_COMBATANT
 	if collision_shape != null:
 		collision_shape.disabled = false
+		if collision_shape.shape is CapsuleShape3D:
+			(collision_shape.shape as CapsuleShape3D).height = STAND_CAPSULE_HEIGHT
+			collision_shape.position.y = STAND_CAPSULE_HEIGHT * 0.5
 	if visuals != null:
 		visuals.set_dead_pose(false)
 		visuals.set_held_weapon(melee_weapon_id)
@@ -148,10 +154,21 @@ func _physics_process(delta: float) -> void:
 		_tick_consumable(delta)
 
 	_process_combatant(delta)
+	_update_crouch_collider(delta)
 
 	if visuals != null:
 		var horiz_speed := Vector2(velocity.x, velocity.z).length()
 		visuals.update_animation(delta, horiz_speed, is_crouching)
+
+
+func _update_crouch_collider(delta: float) -> void:
+	if collision_shape == null or not (collision_shape.shape is CapsuleShape3D):
+		return
+	var cap := collision_shape.shape as CapsuleShape3D
+	var target_h := CROUCH_CAPSULE_HEIGHT if is_crouching else STAND_CAPSULE_HEIGHT
+	if absf(cap.height - target_h) > 0.005:
+		cap.height = lerpf(cap.height, target_h, minf(1.0, delta * 14.0))
+		collision_shape.position.y = cap.height * 0.5
 
 
 func _process_combatant(_delta: float) -> void:
@@ -484,7 +501,8 @@ func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weapon
 			break
 
 	if hit_target != null:
-		var is_head := hit_pos.y >= hit_target.global_position.y + 1.34
+		var head_thresh := 0.96 if hit_target.is_crouching else 1.34
+		var is_head := hit_pos.y >= hit_target.global_position.y + head_thresh
 		var dmg := w_data.damage * (w_data.headshot_multiplier if is_head else 1.0)
 		AudioSynth.play_3d("melee_hit", hit_pos, -1.0, 24.0)
 		TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
@@ -535,7 +553,8 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 			if col is Combatant:
 				var victim := col as Combatant
 				if is_enemy_of(victim) and victim.is_alive:
-					var is_head := hit_pos.y >= victim.global_position.y + 1.34
+					var head_thresh := 0.96 if victim.is_crouching else 1.34
+					var is_head := hit_pos.y >= victim.global_position.y + head_thresh
 					var dmg := w_data.damage * (w_data.headshot_multiplier if is_head else 1.0)
 					var killed := victim.take_damage(dmg, self, w_data.short_name, is_head)
 					any_hit_target = victim

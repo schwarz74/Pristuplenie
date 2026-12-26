@@ -226,6 +226,7 @@ func _physics_process(delta: float) -> void:
 		if is_consuming:
 			_tick_consumable(delta)
 	_process_combatant(delta)
+	_update_crouch_collider(delta)
 
 
 func _process_combatant(delta: float) -> void:

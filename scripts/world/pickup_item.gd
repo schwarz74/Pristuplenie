@@ -114,7 +114,7 @@ func _apply_available_visual() -> void:
 	_available = true
 	_respawn_timer = 0.0
 	visible = true
-	monitoring = true
+	set_deferred("monitoring", true)
 
 	for child: Node in _visual_pivot.get_children():
 		child.queue_free()
@@ -147,7 +147,7 @@ func _apply_available_visual() -> void:
 func _set_unavailable_visual() -> void:
 	_available = false
 	visible = false
-	monitoring = false
+	set_deferred("monitoring", false)
 
 
 func _process(delta: float) -> void:

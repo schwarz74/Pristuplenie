@@ -17,6 +17,7 @@ var _nametag: Label3D
 var _walk_cycle: float = 0.0
 var _hit_flash_timer: float = 0.0
 var _is_dead: bool = false
+var _target_head_yaw: float = 0.0
 var _mesh_instances: Array[MeshInstance3D] = []
 
 
@@ -166,6 +167,10 @@ func set_nametag_visible(is_visible: bool) -> void:
 		_nametag.visible = is_visible
 
 
+func set_head_look_yaw(yaw_rad: float) -> void:
+	_target_head_yaw = clampf(yaw_rad, -0.75, 0.75)
+
+
 func trigger_hit_flash() -> void:
 	_hit_flash_timer = 0.12
 	_apply_hit_tint(true)
@@ -199,6 +204,9 @@ func update_animation(delta: float, horiz_speed: float, is_crouching: bool) -> v
 	# Slav squat crouch
 	var target_y := -0.34 if is_crouching else 0.0
 	_body_pivot.position.y = lerpf(_body_pivot.position.y, target_y, minf(1.0, delta * 14.0))
+
+	if _head_pivot != null:
+		_head_pivot.rotation.y = lerp_angle(_head_pivot.rotation.y, _target_head_yaw, minf(1.0, delta * 8.0))
 
 	if horiz_speed > 0.4:
 		_walk_cycle += delta * (4.0 + horiz_speed * 1.1)

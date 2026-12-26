@@ -115,19 +115,80 @@ func connect_waypoints(id_a: int, id_b: int) -> void:
 func find_nav_path(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
 	if _waypoint_positions.is_empty():
 		return PackedVector3Array([to_pos])
+
+	# Direct walk when unobstructed on the same elevation
+	var flat_dist := Vector2(to_pos.x - from_pos.x, to_pos.z - from_pos.z).length()
+	if flat_dist < 16.0 and absf(to_pos.y - from_pos.y) < 0.75 and _is_walk_segment_clear(from_pos, to_pos):
+		return PackedVector3Array([to_pos])
+
 	var start_id := astar.get_closest_point(from_pos)
 	var end_id := astar.get_closest_point(to_pos)
 	if start_id == -1 or end_id == -1:
 		return PackedVector3Array([to_pos])
-	var path := astar.get_point_path(start_id, end_id)
-	path.append(to_pos)
-	return path
+
+	var raw_path := astar.get_point_path(start_id, end_id)
+	var pts: Array[Vector3] = []
+	for p: Vector3 in raw_path:
+		pts.append(p)
+	if pts.is_empty() or pts[pts.size() - 1].distance_to(to_pos) > 0.65:
+		pts.append(to_pos)
+
+	# Avoid backtracking to the first waypoint if the second is already clearly reachable ahead
+	while pts.size() >= 2:
+		var p0 := pts[0]
+		var p1 := pts[1]
+		var to_p0 := Vector3(p0.x - from_pos.x, 0.0, p0.z - from_pos.z)
+		var seg := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+		var is_behind := to_p0.length() < 1.35 or to_p0.dot(seg) < 0.0
+		if is_behind and absf(p1.y - from_pos.y) < 0.85 and _is_walk_segment_clear(from_pos, p1):
+			pts.remove_at(0)
+		else:
+			break
+
+	# Avoid overshooting past destination to the final waypoint
+	while pts.size() >= 3:
+		var prev_pt := pts[pts.size() - 3]
+		var last_wp := pts[pts.size() - 2]
+		var dest := pts[pts.size() - 1]
+		var wp_to_dest := Vector3(dest.x - last_wp.x, 0.0, dest.z - last_wp.z)
+		var wp_to_prev := Vector3(prev_pt.x - last_wp.x, 0.0, prev_pt.z - last_wp.z)
+		if wp_to_dest.dot(wp_to_prev) > 0.0 and absf(dest.y - prev_pt.y) < 0.85 and _is_walk_segment_clear(prev_pt, dest):
+			pts.remove_at(pts.size() - 2)
+		else:
+			break
+
+	var out := PackedVector3Array()
+	for p: Vector3 in pts:
+		out.append(p)
+	return out
+
+
+func _is_walk_segment_clear(a: Vector3, b: Vector3) -> bool:
+	var w3d := get_world_3d()
+	if w3d == null:
+		return false
+	var space := w3d.direct_space_state
+	var delta_v := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	if delta_v.length_squared() < 0.04:
+		return true
+	var right := delta_v.normalized().cross(Vector3.UP) * 0.36
+	var h_off := Vector3(0.0, 0.85, 0.0)
+	for side_mult: float in [0.0, -1.0, 1.0]:
+		var off := h_off + right * side_mult
+		var q := PhysicsRayQueryParameters3D.create(a + off, b + off, GameConfig.LAYER_WORLD)
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
 
 
 func get_random_waypoint() -> Vector3:
 	if _waypoint_positions.is_empty():
 		return Vector3.ZERO
 	return _waypoint_positions[randi() % _waypoint_positions.size()]
+
+
+func get_all_waypoints() -> Array[Vector3]:
+	return _waypoint_positions
 
 
 func make_spawn(pos: Vector3, look_at_pos: Vector3) -> Transform3D:
