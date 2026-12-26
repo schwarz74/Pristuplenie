@@ -1,0 +1,577 @@
+class_name Combatant
+extends CharacterBody3D
+## Base 3D combatant shared by both the human FPS Player and AI Bots.
+## Owns health, single-firearm + starter-melee inventory, Cigarettes/Vodka healing,
+## hitscan/melee combat, and visual character representation.
+
+signal died(victim: Combatant, killer: Combatant, weapon_name: String, is_headshot: bool)
+signal damaged(victim: Combatant, attacker: Combatant, amount: float, is_headshot: bool)
+signal hit_confirmed(target: Combatant, is_headshot: bool, is_kill: bool)
+signal inventory_changed()
+signal status_message(msg: String)
+
+var combatant_id: int = 0
+var display_name: String = "Gopnik"
+var team: GameConfig.Team = GameConfig.Team.GOPNIKS
+var variant_index: int = 0
+var is_human: bool = false
+var match_mode: GameConfig.GameMode = GameConfig.GameMode.FREE_FOR_ALL
+
+# Vitals & score
+var is_alive: bool = false
+var health: float = GameConfig.MAX_HEALTH
+var kills: int = 0
+var deaths: int = 0
+var respawn_timer: float = 0.0
+
+# Weapons: starter melee + at most ONE picked-up firearm with limited ammo
+var melee_weapon_id: GameConfig.WeaponId = GameConfig.WeaponId.BUTTERFLY_KNIFE
+var has_primary: bool = false
+var primary_weapon_id: GameConfig.WeaponId = GameConfig.WeaponId.M9_BERETTA
+var primary_mag_ammo: int = 0
+var primary_reserve_ammo: int = 0
+var using_primary: bool = false
+
+# Fire & reload timers
+var fire_cooldown: float = 0.0
+var is_reloading: bool = false
+var reload_timer: float = 0.0
+
+# Consumables (Cigarettes & Vodka)
+var cigarettes_count: int = 0
+var vodka_count: int = 0
+var is_consuming: bool = false
+var consuming_id: GameConfig.ConsumableId = GameConfig.ConsumableId.CIGARETTE
+var consume_timer: float = 0.0
+var consume_duration: float = 0.0
+var _consume_sound_timer: float = 0.0
+
+# Movement state
+var is_crouching: bool = false
+
+# Child nodes
+var collision_shape: CollisionShape3D
+var visuals: CharacterVisuals
+
+
+func _ready() -> void:
+	collision_layer = GameConfig.LAYER_COMBATANT
+	collision_mask = GameConfig.LAYER_WORLD | GameConfig.LAYER_COMBATANT
+
+	collision_shape = CollisionShape3D.new()
+	collision_shape.name = "BodyCollider"
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.38
+	capsule.height = 1.78
+	collision_shape.shape = capsule
+	collision_shape.position = Vector3(0.0, 0.89, 0.0)
+	add_child(collision_shape)
+
+	visuals = CharacterVisuals.new()
+	visuals.name = "Visuals"
+	add_child(visuals)
+
+
+func setup(p_id: int, p_name: String, p_team: GameConfig.Team, p_variant: int, p_human: bool, p_mode: GameConfig.GameMode) -> void:
+	combatant_id = p_id
+	display_name = p_name
+	team = p_team
+	variant_index = p_variant
+	is_human = p_human
+	match_mode = p_mode
+	melee_weapon_id = GameState.get_starting_melee_for_team(team)
+
+	if visuals != null:
+		visuals.build(team, variant_index, display_name, not is_human)
+		visuals.set_held_weapon(melee_weapon_id)
+
+
+func spawn_at(pos: Vector3, yaw: float) -> void:
+	global_position = pos
+	rotation = Vector3(0.0, yaw, 0.0)
+	velocity = Vector3.ZERO
+	health = GameConfig.MAX_HEALTH
+	is_alive = true
+	respawn_timer = 0.0
+	is_crouching = false
+
+	# Reset loadout to starter melee only (weapons & consumables are scavenged on the map)
+	melee_weapon_id = GameState.get_starting_melee_for_team(team)
+	has_primary = false
+	primary_mag_ammo = 0
+	primary_reserve_ammo = 0
+	using_primary = false
+	fire_cooldown = 0.25
+	is_reloading = false
+	reload_timer = 0.0
+
+	cigarettes_count = 0
+	vodka_count = 0
+	is_consuming = false
+	consume_timer = 0.0
+
+	collision_layer = GameConfig.LAYER_COMBATANT
+	if collision_shape != null:
+		collision_shape.disabled = false
+	if visuals != null:
+		visuals.set_dead_pose(false)
+		visuals.set_held_weapon(melee_weapon_id)
+		visuals.visible = not is_human
+
+	_on_spawned()
+	inventory_changed.emit()
+
+
+func _on_spawned() -> void:
+	pass
+
+
+func _physics_process(delta: float) -> void:
+	if not is_alive:
+		return
+
+	if fire_cooldown > 0.0:
+		fire_cooldown = maxf(0.0, fire_cooldown - delta)
+
+	if is_reloading:
+		reload_timer -= delta
+		if reload_timer <= 0.0:
+			_finish_reload()
+
+	if is_consuming:
+		_tick_consumable(delta)
+
+	_process_combatant(delta)
+
+	if visuals != null:
+		var horiz_speed := Vector2(velocity.x, velocity.z).length()
+		visuals.update_animation(delta, horiz_speed, is_crouching)
+
+
+func _process_combatant(_delta: float) -> void:
+	pass
+
+
+# ============================================================================
+# WEAPON & CONSUMABLE INVENTORY
+# ============================================================================
+
+func get_active_weapon_id() -> GameConfig.WeaponId:
+	if using_primary and has_primary:
+		return primary_weapon_id
+	return melee_weapon_id
+
+
+func get_active_weapon_data() -> WeaponData:
+	return GameState.get_weapon(get_active_weapon_id())
+
+
+func get_primary_total_ammo() -> int:
+	if not has_primary:
+		return 0
+	return primary_mag_ammo + primary_reserve_ammo
+
+
+func get_eye_position() -> Vector3:
+	var h := GameConfig.CROUCH_EYE_HEIGHT if is_crouching else GameConfig.STAND_EYE_HEIGHT
+	return global_position + Vector3(0.0, h, 0.0)
+
+
+func is_enemy_of(other: Combatant) -> bool:
+	if other == null or other == self:
+		return false
+	if match_mode == GameConfig.GameMode.FREE_FOR_ALL:
+		return true
+	return other.team != team
+
+
+func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false) -> bool:
+	if not is_alive:
+		return false
+	var w_data := GameState.get_weapon(weapon_id)
+	if w_data.is_melee:
+		return false
+
+	# Players can only hold ONE picked-up firearm at a time.
+	# Auto-pickup if unarmed or empty; require explicit swap (force_swap) if already armed.
+	if has_primary and get_primary_total_ammo() > 0 and not force_swap:
+		return false
+
+	cancel_consumable()
+	is_reloading = false
+	has_primary = true
+	primary_weapon_id = weapon_id
+	primary_mag_ammo = mini(w_data.mag_size, w_data.pickup_total_ammo)
+	primary_reserve_ammo = maxi(0, w_data.pickup_total_ammo - primary_mag_ammo)
+	using_primary = true
+	fire_cooldown = 0.20
+
+	if visuals != null:
+		visuals.set_held_weapon(primary_weapon_id)
+	if is_human:
+		AudioSynth.play_2d("pickup", -2.0)
+	status_message.emit("Picked up %s (%d ammo)" % [w_data.display_name, w_data.pickup_total_ammo])
+	_on_weapon_visual_changed()
+	inventory_changed.emit()
+	return true
+
+
+func try_pickup_consumable(consumable_id: GameConfig.ConsumableId) -> bool:
+	if not is_alive:
+		return false
+	var c_data := GameState.get_consumable(consumable_id)
+	if consumable_id == GameConfig.ConsumableId.CIGARETTE:
+		if cigarettes_count >= GameConfig.MAX_CIGARETTES:
+			return false
+		cigarettes_count += 1
+	else:
+		if vodka_count >= GameConfig.MAX_VODKA:
+			return false
+		vodka_count += 1
+
+	if is_human:
+		AudioSynth.play_2d("pickup", -3.0)
+	status_message.emit("Picked up %s" % c_data.display_name)
+	inventory_changed.emit()
+	return true
+
+
+func select_melee() -> void:
+	if not is_alive:
+		return
+	cancel_consumable()
+	is_reloading = false
+	using_primary = false
+	if visuals != null:
+		visuals.set_held_weapon(melee_weapon_id)
+	_on_weapon_visual_changed()
+	inventory_changed.emit()
+
+
+func select_primary() -> void:
+	if not is_alive or not has_primary or get_primary_total_ammo() <= 0:
+		return
+	cancel_consumable()
+	using_primary = true
+	if visuals != null:
+		visuals.set_held_weapon(primary_weapon_id)
+	_on_weapon_visual_changed()
+	inventory_changed.emit()
+
+
+func start_reload() -> void:
+	if not is_alive or is_reloading or is_consuming:
+		return
+	if not using_primary or not has_primary:
+		return
+	var w_data := get_active_weapon_data()
+	if primary_mag_ammo >= w_data.mag_size or primary_reserve_ammo <= 0:
+		return
+	is_reloading = true
+	reload_timer = w_data.reload_time
+	if is_human:
+		AudioSynth.play_2d("reload", -4.0)
+	_on_reload_state_changed(true)
+	inventory_changed.emit()
+
+
+func _finish_reload() -> void:
+	is_reloading = false
+	if has_primary:
+		var w_data := GameState.get_weapon(primary_weapon_id)
+		var needed := w_data.mag_size - primary_mag_ammo
+		var loaded := mini(needed, primary_reserve_ammo)
+		primary_mag_ammo += loaded
+		primary_reserve_ammo -= loaded
+	_on_reload_state_changed(false)
+	inventory_changed.emit()
+
+
+func start_consumable(consumable_id: GameConfig.ConsumableId) -> bool:
+	if not is_alive or is_consuming:
+		return false
+	if health >= GameConfig.MAX_HEALTH:
+		if is_human:
+			status_message.emit("Health is already full!")
+		return false
+
+	if consumable_id == GameConfig.ConsumableId.CIGARETTE:
+		if cigarettes_count <= 0:
+			return false
+	else:
+		if vodka_count <= 0:
+			return false
+
+	var c_data := GameState.get_consumable(consumable_id)
+	is_reloading = false
+	_on_reload_state_changed(false)
+	is_consuming = true
+	consuming_id = consumable_id
+	consume_duration = c_data.use_duration
+	consume_timer = 0.0
+	_consume_sound_timer = 0.15
+
+	if visuals != null:
+		visuals.set_held_consumable(consumable_id)
+	if is_human:
+		AudioSynth.play_2d(c_data.sound_key, -2.0)
+	else:
+		AudioSynth.play_3d(c_data.sound_key, global_position, -4.0, 22.0)
+
+	_on_consumable_started(consumable_id)
+	inventory_changed.emit()
+	return true
+
+
+func cancel_consumable() -> void:
+	if not is_consuming:
+		return
+	is_consuming = false
+	consume_timer = 0.0
+	if visuals != null:
+		visuals.set_held_weapon(get_active_weapon_id())
+	_on_weapon_visual_changed()
+	inventory_changed.emit()
+
+
+func _tick_consumable(delta: float) -> void:
+	consume_timer += delta
+	_consume_sound_timer -= delta
+	if _consume_sound_timer <= 0.0:
+		_consume_sound_timer = 1.1
+		if consuming_id == GameConfig.ConsumableId.VODKA:
+			if is_human:
+				AudioSynth.play_2d("vodka", -3.0)
+			else:
+				AudioSynth.play_3d("vodka", global_position, -5.0, 20.0)
+		else:
+			TracerEffect.spawn_smoke(get_tree().current_scene, get_eye_position() + (-global_transform.basis.z * 0.4))
+
+	if consume_timer >= consume_duration:
+		var c_data := GameState.get_consumable(consuming_id)
+		if consuming_id == GameConfig.ConsumableId.CIGARETTE:
+			cigarettes_count = maxi(0, cigarettes_count - 1)
+			TracerEffect.spawn_smoke(get_tree().current_scene, get_eye_position() + (-global_transform.basis.z * 0.45))
+		else:
+			vodka_count = maxi(0, vodka_count - 1)
+
+		health = minf(GameConfig.MAX_HEALTH, health + c_data.heal_amount)
+		is_consuming = false
+		consume_timer = 0.0
+
+		if visuals != null:
+			visuals.set_held_weapon(get_active_weapon_id())
+		if is_human:
+			AudioSynth.play_2d("pickup", -5.0)
+			status_message.emit("%s restored HP to %d" % [c_data.display_name, int(health)])
+		_on_weapon_visual_changed()
+		inventory_changed.emit()
+
+
+func get_consumable_progress() -> float:
+	if not is_consuming or consume_duration <= 0.0:
+		return 0.0
+	return clampf(consume_timer / consume_duration, 0.0, 1.0)
+
+
+func get_move_speed_multiplier() -> float:
+	if is_consuming:
+		return GameState.get_consumable(consuming_id).move_speed_multiplier
+	return 1.0
+
+
+# ============================================================================
+# FIRING, MELEE & DAMAGE RESOLUTION
+# ============================================================================
+
+func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
+	if not is_alive or fire_cooldown > 0.0 or is_reloading:
+		return false
+	if is_consuming:
+		# Trying to shoot cancels healing so player can defend themselves
+		cancel_consumable()
+		return false
+
+	var w_data := get_active_weapon_data()
+
+	if not w_data.is_melee:
+		if primary_mag_ammo <= 0:
+			if primary_reserve_ammo > 0:
+				start_reload()
+			else:
+				if is_human:
+					AudioSynth.play_2d("empty_click", -4.0)
+					status_message.emit("Out of ammo! Switching to melee.")
+				has_primary = false
+				select_melee()
+			return false
+		primary_mag_ammo -= 1
+
+	fire_cooldown = w_data.fire_interval
+
+	# Audio
+	if is_human:
+		AudioSynth.play_2d(w_data.sound_key, -2.0 if not w_data.is_melee else -4.0)
+	else:
+		AudioSynth.play_3d(w_data.sound_key, get_eye_position(), -2.0, 48.0)
+
+	_on_weapon_fired(w_data)
+
+	if w_data.is_melee:
+		_perform_melee_attack(aim_origin, aim_dir, w_data)
+	else:
+		_perform_firearm_attack(aim_origin, aim_dir, w_data)
+		# Auto-reload or auto-drop to melee when empty
+		if primary_mag_ammo <= 0:
+			if primary_reserve_ammo > 0:
+				start_reload()
+			else:
+				has_primary = false
+				using_primary = false
+				if visuals != null:
+					visuals.set_held_weapon(melee_weapon_id)
+				_on_weapon_visual_changed()
+				if is_human:
+					status_message.emit("%s empty - back to %s" % [w_data.short_name, GameState.get_weapon(melee_weapon_id).display_name])
+
+	inventory_changed.emit()
+	return true
+
+
+func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: WeaponData) -> void:
+	var space_state := get_world_3d().direct_space_state
+	var hit_target: Combatant = null
+	var hit_pos := aim_origin + aim_dir * w_data.max_range
+
+	# Slightly forgiving 3-ray fan so close-range knife/baton slashes feel responsive
+	var offsets: Array[float] = [0.0, -5.0, 5.0]
+	for deg_off: float in offsets:
+		var dir := aim_dir.rotated(Vector3.UP, deg_to_rad(deg_off)).normalized()
+		var query := PhysicsRayQueryParameters3D.create(
+			aim_origin,
+			aim_origin + dir * w_data.max_range,
+			GameConfig.LAYER_WORLD | GameConfig.LAYER_COMBATANT,
+			[get_rid()]
+		)
+		var result := space_state.intersect_ray(query)
+		if result.is_empty():
+			continue
+		var col: Object = result["collider"]
+		if col is Combatant and is_enemy_of(col as Combatant):
+			hit_target = col as Combatant
+			hit_pos = result["position"]
+			break
+
+	if hit_target != null:
+		var is_head := hit_pos.y >= hit_target.global_position.y + 1.34
+		var dmg := w_data.damage * (w_data.headshot_multiplier if is_head else 1.0)
+		AudioSynth.play_3d("melee_hit", hit_pos, -1.0, 24.0)
+		TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
+		var killed := hit_target.take_damage(dmg, self, w_data.short_name, is_head)
+		hit_confirmed.emit(hit_target, is_head, killed)
+
+
+func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: WeaponData) -> void:
+	var space_state := get_world_3d().direct_space_state
+	var any_hit_target: Combatant = null
+	var any_headshot := false
+	var any_kill := false
+
+	# Visual muzzle origin slightly below & right of camera eye
+	var right_vec := aim_dir.cross(Vector3.UP)
+	if right_vec.length_squared() < 0.001:
+		right_vec = Vector3.RIGHT
+	else:
+		right_vec = right_vec.normalized()
+	var up_vec := right_vec.cross(aim_dir).normalized()
+	var tracer_start := aim_origin + right_vec * 0.16 - up_vec * 0.10 + aim_dir * 0.45
+
+	for _p in range(w_data.pellets):
+		var spread_rad := deg_to_rad(w_data.spread_deg)
+		var sx := randf_range(-spread_rad, spread_rad)
+		var sy := randf_range(-spread_rad, spread_rad)
+		var pellet_dir := (aim_dir + right_vec * sx + up_vec * sy).normalized()
+		var end_pos := aim_origin + pellet_dir * w_data.max_range
+
+		var query := PhysicsRayQueryParameters3D.create(
+			aim_origin,
+			end_pos,
+			GameConfig.LAYER_WORLD | GameConfig.LAYER_COMBATANT,
+			[get_rid()]
+		)
+		var result := space_state.intersect_ray(query)
+		var hit_pos := end_pos
+
+		if not result.is_empty():
+			hit_pos = result["position"]
+			var col: Object = result["collider"]
+			if col is Combatant:
+				var victim := col as Combatant
+				if is_enemy_of(victim) and victim.is_alive:
+					var is_head := hit_pos.y >= victim.global_position.y + 1.34
+					var dmg := w_data.damage * (w_data.headshot_multiplier if is_head else 1.0)
+					var killed := victim.take_damage(dmg, self, w_data.short_name, is_head)
+					any_hit_target = victim
+					any_headshot = any_headshot or is_head
+					any_kill = any_kill or killed
+					TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
+			else:
+				TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, false)
+
+		TracerEffect.spawn_tracer(get_tree().current_scene, tracer_start, hit_pos, w_data.tracer_color)
+
+	if any_hit_target != null:
+		hit_confirmed.emit(any_hit_target, any_headshot, any_kill)
+
+
+func take_damage(amount: float, attacker: Combatant, weapon_name: String, is_headshot: bool) -> bool:
+	if not is_alive:
+		return false
+
+	health = maxf(0.0, health - amount)
+	if visuals != null:
+		visuals.trigger_hit_flash()
+
+	if is_human:
+		AudioSynth.play_2d("hurt", -2.0)
+	else:
+		AudioSynth.play_3d("hurt", global_position, -4.0, 22.0)
+
+	damaged.emit(self, attacker, amount, is_headshot)
+
+	if health <= 0.0:
+		_die(attacker, weapon_name, is_headshot)
+		return true
+	return false
+
+
+func _die(killer: Combatant, weapon_name: String, is_headshot: bool) -> void:
+	is_alive = false
+	is_reloading = false
+	is_consuming = false
+	deaths += 1
+	collision_layer = 0
+	if collision_shape != null:
+		collision_shape.disabled = true
+	if visuals != null:
+		visuals.visible = true
+		visuals.set_dead_pose(true)
+	_on_died()
+	died.emit(self, killer, weapon_name, is_headshot)
+
+
+# Virtual hooks overridden by PlayerController
+func _on_weapon_visual_changed() -> void:
+	pass
+
+func _on_weapon_fired(_w_data: WeaponData) -> void:
+	pass
+
+func _on_reload_state_changed(_reloading: bool) -> void:
+	pass
+
+func _on_consumable_started(_consumable_id: GameConfig.ConsumableId) -> void:
+	pass
+
+func _on_died() -> void:
+	pass
