@@ -52,13 +52,6 @@ func build(team: GameConfig.Team, variant_idx: int, display_name: String, show_n
 	var sole_mat := TextureFactory.make_solid_material(Color(0.82, 0.80, 0.76), 0.86, 0.0)
 	var skin_mat := TextureFactory.make_solid_material(Color(0.84, 0.67, 0.55), 0.88, 0.0)
 	var skin_shade_mat := TextureFactory.make_solid_material(Color(0.72, 0.56, 0.45), 0.90, 0.0)
-	var hair_cols: Array[Color] = [
-		Color(0.13, 0.10, 0.08),
-		Color(0.24, 0.17, 0.11),
-		Color(0.10, 0.10, 0.11),
-		Color(0.32, 0.24, 0.15),
-	]
-	var hair_mat := TextureFactory.make_solid_material(hair_cols[variant_idx % hair_cols.size()], 0.92, 0.0)
 
 	if is_cop:
 		outfit_mat = TextureFactory.get_material("cop_uniform")
@@ -153,10 +146,19 @@ func build(team: GameConfig.Team, variant_idx: int, display_name: String, show_n
 	# ========================================================================
 	_head_pivot = Node3D.new()
 	_head_pivot.name = "HeadPivot"
-	_head_pivot.position = Vector3(0.0, 0.52, -0.012)
+	_head_pivot.position = Vector3(0.0, 0.52, -0.010)
 	_torso_pivot.add_child(_head_pivot)
 
-	_build_sculpted_head(_head_pivot, skin_mat, skin_shade_mat, hair_mat, shoe_mat, is_cop, variant_idx)
+	var face_key: String
+	if is_cop:
+		var cop_faces: Array[String] = ["face_cop_0", "face_cop_1"]
+		face_key = cop_faces[variant_idx % cop_faces.size()]
+	else:
+		var gop_faces: Array[String] = ["face_gopnik_0", "face_gopnik_1", "face_gopnik_2"]
+		face_key = gop_faces[variant_idx % gop_faces.size()]
+	var face_mat := TextureFactory.get_material(face_key)
+
+	_build_sculpted_head(_head_pivot, face_mat, skin_mat, skin_shade_mat, shoe_mat, is_cop, variant_idx)
 
 	# ========================================================================
 	# 6. FLOATING NAMETAG
@@ -389,125 +391,169 @@ func _add_gopnik_torso_details(torso: Node3D, plain_mat: Material, stripe_mat: M
 
 func _build_sculpted_head(
 	head: Node3D,
+	face_mat: Material,
 	skin_mat: Material,
 	skin_shade_mat: Material,
-	hair_mat: Material,
 	shoe_mat: Material,
 	is_cop: bool,
 	variant_idx: int
 ) -> void:
-	# Anatomically sculpted neck (local y = -0.03 .. 0.06)
+	# Anatomically proportioned neck (local y = -0.035 .. 0.055)
 	var neck_rings: Array[Dictionary] = [
-		{"y": -0.035, "rx": 0.072, "rzf": 0.068, "rzb": 0.068, "cz": 0.006},
-		{"y": 0.015,  "rx": 0.062, "rzf": 0.062, "rzb": 0.064, "cz": 0.002},
-		{"y": 0.065,  "rx": 0.064, "rzf": 0.065, "rzb": 0.066, "cz": 0.000},
+		{"y": -0.035, "rx": 0.066, "rzf": 0.062, "rzb": 0.064, "cz": 0.006},
+		{"y": 0.012,  "rx": 0.058, "rzf": 0.056, "rzb": 0.058, "cz": 0.002},
+		{"y": 0.055,  "rx": 0.058, "rzf": 0.058, "rzb": 0.060, "cz": 0.000},
 	]
-	_add_loft(head, neck_rings, 8, skin_shade_mat, true, true, "wrap")
+	_add_loft(head, neck_rings, 10, skin_shade_mat, true, true, "wrap")
 
-	# Sculpted PS2 cranium: pointed chin -> jawline -> cheekbones -> brow -> rounded skull (local y = 0.04 .. 0.27)
+	# Clean, realistic PS2 human head silhouette (12 radial segments, mapped with crisp 64x64 PS2 face texture)
 	var skull_rings: Array[Dictionary] = [
-		{"y": 0.040, "rx": 0.044, "rzf": 0.092, "rzb": 0.042, "cz": -0.012},  # Chin
-		{"y": 0.075, "rx": 0.082, "rzf": 0.105, "rzb": 0.072, "cz": -0.006},  # Jawline
-		{"y": 0.125, "rx": 0.096, "rzf": 0.112, "rzb": 0.096, "cz": -0.002},  # Cheekbones
-		{"y": 0.172, "rx": 0.098, "rzf": 0.114, "rzb": 0.112, "cz": 0.002},   # Brow ridge
-		{"y": 0.215, "rx": 0.094, "rzf": 0.104, "rzb": 0.114, "cz": 0.004},   # Forehead / temples
-		{"y": 0.252, "rx": 0.074, "rzf": 0.080, "rzb": 0.092, "cz": 0.006},   # Upper cranium
-		{"y": 0.274, "rx": 0.036, "rzf": 0.040, "rzb": 0.046, "cz": 0.006},   # Crown
+		{"y": 0.032, "rx": 0.046, "rzf": 0.066, "rzb": 0.044, "cz": -0.008},  # Rounded chin
+		{"y": 0.060, "rx": 0.072, "rzf": 0.086, "rzb": 0.064, "cz": -0.004},  # Jawline
+		{"y": 0.098, "rx": 0.082, "rzf": 0.094, "rzb": 0.082, "cz": -0.002},  # Lower face / mouth
+		{"y": 0.138, "rx": 0.085, "rzf": 0.097, "rzb": 0.096, "cz": 0.000},   # Cheekbones / eyes
+		{"y": 0.175, "rx": 0.086, "rzf": 0.096, "rzb": 0.104, "cz": 0.003},   # Brow / temples
+		{"y": 0.212, "rx": 0.082, "rzf": 0.089, "rzb": 0.103, "cz": 0.005},   # Forehead
+		{"y": 0.244, "rx": 0.062, "rzf": 0.066, "rzb": 0.078, "cz": 0.006},   # Upper cranium
+		{"y": 0.262, "rx": 0.026, "rzf": 0.028, "rzb": 0.034, "cz": 0.006},   # Crown
 	]
-	_add_loft(head, skull_rings, 10, skin_mat, true, true, "wrap")
+	_add_loft(head, skull_rings, 12, face_mat, true, true, "face")
 
-	# Hairline / buzzcut shell covering back & sides of skull
-	var hair_rings: Array[Dictionary] = [
-		{"y": 0.115, "rx": 0.094, "rzf": 0.025, "rzb": 0.102, "cz": 0.028},
-		{"y": 0.180, "rx": 0.101, "rzf": 0.055, "rzb": 0.116, "cz": 0.020},
-		{"y": 0.235, "rx": 0.092, "rzf": 0.094, "rzb": 0.112, "cz": 0.008},
-		{"y": 0.275, "rx": 0.042, "rzf": 0.046, "rzb": 0.052, "cz": 0.006},
-	]
-	_add_loft(head, hair_rings, 10, hair_mat, true, true, "wrap")
+	# Subtle sculpted low-poly nose ridge (tasteful 1.4cm projection, blended cleanly into the face)
+	var st_nose := SurfaceTool.new()
+	st_nose.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n_top := Vector3(0.0, 0.156, -0.095)
+	var n_tip := Vector3(0.0, 0.124, -0.111)
+	var n_base := Vector3(0.0, 0.117, -0.095)
+	var n_left := Vector3(-0.015, 0.123, -0.095)
+	var n_right := Vector3(0.015, 0.123, -0.095)
+	# Right slope, left slope, underside (CW outward)
+	st_nose.add_vertex(n_top);  st_nose.add_vertex(n_tip);   st_nose.add_vertex(n_right)
+	st_nose.add_vertex(n_top);  st_nose.add_vertex(n_left);  st_nose.add_vertex(n_tip)
+	st_nose.add_vertex(n_tip);  st_nose.add_vertex(n_base);  st_nose.add_vertex(n_right)
+	st_nose.add_vertex(n_tip);  st_nose.add_vertex(n_left);  st_nose.add_vertex(n_base)
+	st_nose.generate_normals()
+	var nose_mi := MeshInstance3D.new()
+	nose_mi.mesh = st_nose.commit()
+	nose_mi.material_override = skin_mat
+	head.add_child(nose_mi)
+	_mesh_instances.append(nose_mi)
 
-	# Sculpted nose (tapered ridge projecting forward from center of face)
-	var nose_rings: Array[Dictionary] = [
-		{"y": 0.168, "rx": 0.015, "rzf": 0.018, "rzb": 0.010, "cz": -0.108},
-		{"y": 0.128, "rx": 0.020, "rzf": 0.030, "rzb": 0.014, "cz": -0.116},
-		{"y": 0.116, "rx": 0.016, "rzf": 0.018, "rzb": 0.010, "cz": -0.110},
-	]
-	_add_loft(head, nose_rings, 6, skin_mat, true, true, "wrap")
-
-	# Faceted ears on left and right sides
-	for ex: float in [-0.098, 0.098]:
+	# Compact low-poly ears tucked neatly against the temples
+	for ex: float in [-0.085, 0.085]:
 		var ear_rings: Array[Dictionary] = [
-			{"y": 0.115, "rx": 0.014, "rzf": 0.018, "rzb": 0.018, "cx": ex, "cz": 0.008},
-			{"y": 0.145, "rx": 0.018, "rzf": 0.024, "rzb": 0.026, "cx": ex * 1.04, "cz": 0.012},
-			{"y": 0.172, "rx": 0.013, "rzf": 0.016, "rzb": 0.020, "cx": ex, "cz": 0.010},
+			{"y": 0.116, "rx": 0.010, "rzf": 0.012, "rzb": 0.014, "cx": ex, "cz": 0.008},
+			{"y": 0.140, "rx": 0.013, "rzf": 0.016, "rzb": 0.020, "cx": ex * 1.03, "cz": 0.012},
+			{"y": 0.162, "rx": 0.009, "rzf": 0.012, "rzb": 0.016, "cx": ex, "cz": 0.010},
 		]
 		_add_loft(head, ear_rings, 6, skin_shade_mat, true, true, "wrap")
 
-	# Stern PS2 brow, shadowed eyes & mouth line
-	var eye_mat := TextureFactory.make_solid_material(Color(0.08, 0.08, 0.10), 0.55, 0.05)
-	var mouth_mat := TextureFactory.make_solid_material(Color(0.46, 0.30, 0.25), 0.90, 0.0)
-	_make_box(head, Vector3(0.044, 0.016, 0.018), Vector3(-0.038, 0.168, -0.107), hair_mat, Vector3(0.0, 0.12, -0.06))
-	_make_box(head, Vector3(0.044, 0.016, 0.018), Vector3(0.038, 0.168, -0.107), hair_mat, Vector3(0.0, -0.12, 0.06))
-	_make_box(head, Vector3(0.032, 0.018, 0.014), Vector3(-0.036, 0.151, -0.108), eye_mat)
-	_make_box(head, Vector3(0.032, 0.018, 0.014), Vector3(0.036, 0.151, -0.108), eye_mat)
-	_make_box(head, Vector3(0.052, 0.012, 0.014), Vector3(0.0, 0.088, -0.102), mouth_mat)
-
-	# Headwear tailored to the rounded skull
+	# Clean, properly-fitted PS2 headwear seated cleanly above the brow
 	if is_cop:
-		# Iconic Russian Militsiya Peaked Cap (Furazhka) — flared crown + red band + glossy curved visor
+		# Russian Militsiya Peaked Cap (Furazhka): crisp red band + flared navy crown + sleek curved visor
 		var cap_blue := TextureFactory.make_solid_material(Color(0.12, 0.18, 0.32), 0.76, 0.0)
 		var cap_red := TextureFactory.make_solid_material(Color(0.80, 0.14, 0.16), 0.72, 0.0)
 		var gold := TextureFactory.make_solid_material(Color(0.92, 0.76, 0.22), 0.35, 0.65)
+
 		var band_rings: Array[Dictionary] = [
-			{"y": 0.205, "rx": 0.102, "rzf": 0.110, "rzb": 0.118, "cz": 0.004},
-			{"y": 0.240, "rx": 0.104, "rzf": 0.114, "rzb": 0.118, "cz": 0.003},
+			{"y": 0.194, "rx": 0.089, "rzf": 0.097, "rzb": 0.107, "cz": 0.004},
+			{"y": 0.228, "rx": 0.091, "rzf": 0.100, "rzb": 0.108, "cz": 0.003},
 		]
-		_add_loft(head, band_rings, 10, cap_red, true, false, "wrap")
+		_add_loft(head, band_rings, 12, cap_red, true, false, "wrap")
 
 		var crown_rings: Array[Dictionary] = [
-			{"y": 0.238, "rx": 0.104, "rzf": 0.116, "rzb": 0.118, "cz": 0.003},
-			{"y": 0.292, "rx": 0.142, "rzf": 0.158, "rzb": 0.144, "cz": -0.008},
-			{"y": 0.308, "rx": 0.126, "rzf": 0.142, "rzb": 0.130, "cz": -0.008},
+			{"y": 0.226, "rx": 0.091, "rzf": 0.100, "rzb": 0.108, "cz": 0.003},
+			{"y": 0.276, "rx": 0.124, "rzf": 0.136, "rzb": 0.126, "cz": -0.006},
+			{"y": 0.292, "rx": 0.110, "rzf": 0.122, "rzb": 0.114, "cz": -0.006},
 		]
-		_add_loft(head, crown_rings, 10, cap_blue, true, true, "wrap")
+		_add_loft(head, crown_rings, 12, cap_blue, true, true, "wrap")
 
-		# Glossy curved front visor + gold cockade
-		var visor_rings: Array[Dictionary] = [
-			{"y": 0.212, "rx": 0.098, "rzf": 0.092, "rzb": 0.015, "cz": -0.105},
-			{"y": 0.194, "rx": 0.072, "rzf": 0.068, "rzb": 0.010, "cz": -0.132},
-		]
-		_add_loft(head, visor_rings, 8, shoe_mat, true, true, "wrap")
-		_make_box(head, Vector3(0.036, 0.044, 0.018), Vector3(0.0, 0.268, -0.152), gold)
+		_add_curved_brim(head, 0.198, 0.088, 0.086, 0.058, -0.022, shoe_mat)
+		_make_box(head, Vector3(0.030, 0.038, 0.014), Vector3(0.0, 0.252, -0.132), gold)
 	else:
-		var hat_col := Color(0.14, 0.14, 0.15) if variant_idx % 2 == 0 else Color(0.26, 0.20, 0.16)
+		var hat_col := Color(0.14, 0.14, 0.15) if variant_idx % 2 == 0 else Color(0.24, 0.19, 0.16)
 		var hat_mat := TextureFactory.make_solid_material(hat_col, 0.88, 0.0)
 		if variant_idx % 2 == 0:
-			# Classic Gopnik Flat Cap (Kepka)
+			# Classic Gopnik Flat Cap (Kepka): low-profile sloped crown + sleek curved bill
 			var kepka_rings: Array[Dictionary] = [
-				{"y": 0.205, "rx": 0.102, "rzf": 0.112, "rzb": 0.120, "cz": 0.005},
-				{"y": 0.245, "rx": 0.118, "rzf": 0.144, "rzb": 0.128, "cz": -0.008},
-				{"y": 0.278, "rx": 0.098, "rzf": 0.124, "rzb": 0.108, "cz": -0.010},
-				{"y": 0.288, "rx": 0.048, "rzf": 0.056, "rzb": 0.052, "cz": -0.006},
+				{"y": 0.194, "rx": 0.089, "rzf": 0.096, "rzb": 0.108, "cz": 0.005},
+				{"y": 0.232, "rx": 0.104, "rzf": 0.124, "rzb": 0.114, "cz": -0.006},
+				{"y": 0.264, "rx": 0.086, "rzf": 0.106, "rzb": 0.096, "cz": -0.008},
+				{"y": 0.274, "rx": 0.042, "rzf": 0.050, "rzb": 0.046, "cz": -0.005},
 			]
-			_add_loft(head, kepka_rings, 10, hat_mat, true, true, "wrap")
-			var bill_rings: Array[Dictionary] = [
-				{"y": 0.214, "rx": 0.092, "rzf": 0.086, "rzb": 0.012, "cz": -0.102},
-				{"y": 0.200, "rx": 0.064, "rzf": 0.058, "rzb": 0.010, "cz": -0.128},
-			]
-			_add_loft(head, bill_rings, 8, hat_mat, true, true, "wrap")
+			_add_loft(head, kepka_rings, 12, hat_mat, true, true, "wrap")
+			_add_curved_brim(head, 0.198, 0.084, 0.084, 0.052, -0.016, hat_mat)
 		else:
 			# Snug Russian Knit Beanie (Shapka) with folded cuff
 			var cuff_rings: Array[Dictionary] = [
-				{"y": 0.195, "rx": 0.106, "rzf": 0.116, "rzb": 0.122, "cz": 0.005},
-				{"y": 0.236, "rx": 0.108, "rzf": 0.116, "rzb": 0.122, "cz": 0.005},
+				{"y": 0.186, "rx": 0.093, "rzf": 0.101, "rzb": 0.110, "cz": 0.005},
+				{"y": 0.224, "rx": 0.094, "rzf": 0.100, "rzb": 0.110, "cz": 0.005},
 			]
-			_add_loft(head, cuff_rings, 10, hat_mat, true, false, "wrap")
+			_add_loft(head, cuff_rings, 12, hat_mat, true, false, "wrap")
 			var dome_rings: Array[Dictionary] = [
-				{"y": 0.234, "rx": 0.102, "rzf": 0.108, "rzb": 0.116, "cz": 0.005},
-				{"y": 0.276, "rx": 0.084, "rzf": 0.088, "rzb": 0.096, "cz": 0.008},
-				{"y": 0.305, "rx": 0.048, "rzf": 0.050, "rzb": 0.054, "cz": 0.010},
-				{"y": 0.316, "rx": 0.016, "rzf": 0.016, "rzb": 0.018, "cz": 0.010},
+				{"y": 0.222, "rx": 0.089, "rzf": 0.094, "rzb": 0.104, "cz": 0.005},
+				{"y": 0.262, "rx": 0.072, "rzf": 0.076, "rzb": 0.086, "cz": 0.007},
+				{"y": 0.288, "rx": 0.042, "rzf": 0.044, "rzb": 0.048, "cz": 0.008},
+				{"y": 0.298, "rx": 0.014, "rzf": 0.014, "rzb": 0.016, "cz": 0.008},
 			]
-			_add_loft(head, dome_rings, 10, hat_mat, true, true, "wrap")
+			_add_loft(head, dome_rings, 12, hat_mat, true, true, "wrap")
+
+
+func _add_curved_brim(
+	parent: Node3D,
+	base_y: float,
+	inner_rx: float,
+	inner_rz: float,
+	brim_len: float,
+	drop_y: float,
+	mat: Material
+) -> MeshInstance3D:
+	## Builds a thin, smoothly curved front cap visor/bill extending from the front brow (-Z).
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 8
+	var thick := 0.010
+	var inner_top: Array[Vector3] = []
+	var outer_top: Array[Vector3] = []
+	var inner_bot: Array[Vector3] = []
+	var outer_bot: Array[Vector3] = []
+
+	for i in range(segs + 1):
+		var t := float(i) / float(segs)
+		# Sweep from left temple (-72 deg) across front (0 deg) to right temple (+72 deg)
+		var ang := lerpf(-1.25, 1.25, t)
+		var sx := sin(ang)
+		var cz := -cos(ang)
+		var front_weight := cos(ang * 0.95)
+		var p_in := Vector3(sx * inner_rx, base_y, cz * inner_rz)
+		var p_out := Vector3(
+			sx * (inner_rx + brim_len * 0.35 * front_weight),
+			base_y + drop_y * front_weight,
+			cz * (inner_rz + brim_len * front_weight)
+		)
+		inner_top.append(p_in + Vector3(0.0, thick * 0.5, 0.0))
+		outer_top.append(p_out + Vector3(0.0, thick * 0.35, 0.0))
+		inner_bot.append(p_in - Vector3(0.0, thick * 0.5, 0.0))
+		outer_bot.append(p_out - Vector3(0.0, thick * 0.35, 0.0))
+
+	for i in range(segs):
+		# Top surface (outward normal +Y)
+		st.add_vertex(inner_top[i]);     st.add_vertex(outer_top[i]);     st.add_vertex(outer_top[i + 1])
+		st.add_vertex(inner_top[i]);     st.add_vertex(outer_top[i + 1]); st.add_vertex(inner_top[i + 1])
+		# Bottom surface (outward normal -Y)
+		st.add_vertex(inner_bot[i]);     st.add_vertex(outer_bot[i + 1]); st.add_vertex(outer_bot[i])
+		st.add_vertex(inner_bot[i]);     st.add_vertex(inner_bot[i + 1]); st.add_vertex(outer_bot[i + 1])
+		# Front rim edge
+		st.add_vertex(outer_top[i]);     st.add_vertex(outer_bot[i]);     st.add_vertex(outer_bot[i + 1])
+		st.add_vertex(outer_top[i]);     st.add_vertex(outer_bot[i + 1]); st.add_vertex(outer_top[i + 1])
+
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	parent.add_child(mi)
+	_mesh_instances.append(mi)
+	return mi
 
 
 # ============================================================================
@@ -545,13 +591,14 @@ func _add_loft(
 		var rzb := float(r["rzb"])
 		var cx := float(r.get("cx", 0.0))
 		var cz := float(r.get("cz", 0.0))
-		var v_coord := clampf(absf(y - y_min) / y_span, 0.0, 1.0)
+		var v_coord := clampf((y_max - y) / y_span, 0.0, 1.0) if uv_mode == "face" else clampf(absf(y - y_min) / y_span, 0.0, 1.0)
 
 		var ring_pts: Array[Vector3] = []
 		var ring_uvs: Array[Vector2] = []
 		for s in range(segments + 1):
 			var frac := float(s) / float(segments)
-			var ang := frac * TAU
+			# For "face", start at +Z (back of skull) so u=0.5 lands dead-center on front face (-Z)
+			var ang := (frac - 0.5) * TAU if uv_mode == "face" else frac * TAU
 			# ang = 0 -> -Z (front), PI/2 -> +X (right), PI -> +Z (back), 3*PI/2 -> -X (left)
 			var sx := sin(ang)
 			var cz_unit := -cos(ang)
@@ -569,6 +616,8 @@ func _add_loft(
 				"outer_left":
 					# Places texture center (u=0.5) on -X outer face of left arm/leg
 					u_coord = 0.5 - (0.5 + sx * 0.5) * 0.5 if sx < 0.0 else 0.08
+				"face":
+					u_coord = frac
 			ring_uvs.append(Vector2(u_coord, v_coord))
 
 		pts.append(ring_pts)

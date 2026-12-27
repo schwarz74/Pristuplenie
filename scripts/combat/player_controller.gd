@@ -17,6 +17,7 @@ var _spectate_target: Combatant = null
 var _all_combatants_ref: Array[Combatant] = []
 var _match_bridge: Node = null
 var _net_consume_progress: float = 0.0
+var _death_respawn_lockout: float = 0.0
 var input_enabled: bool = true
 
 
@@ -142,28 +143,39 @@ func _on_spawned() -> void:
 
 
 func _on_died() -> void:
+	_death_respawn_lockout = 0.20
 	if viewmodel != null:
 		viewmodel.visible = false
 	_pick_next_spectate_target()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not input_enabled or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if not input_enabled:
+		return
+
+	if not is_alive:
+		if event.is_action_pressed("fire") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_pick_next_spectate_target()
+		elif match_mode == GameConfig.GameMode.FREE_FOR_ALL and _death_respawn_lockout <= 0.0:
+			var pressed_space := event.is_action_pressed("jump")
+			if not pressed_space and event is InputEventKey:
+				var ke := event as InputEventKey
+				pressed_space = ke.pressed and not ke.echo and (ke.physical_keycode == KEY_SPACE or ke.keycode == KEY_SPACE)
+			if pressed_space and _match_bridge != null and _match_bridge.has_method("request_instant_ffa_respawn"):
+				_match_bridge.call("request_instant_ffa_respawn", self)
+				get_viewport().set_input_as_handled()
+		return
+
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return
 
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if is_alive:
-			rotate_y(-mm.relative.x * GameState.mouse_sensitivity)
-			_pitch = clampf(_pitch - mm.relative.y * GameState.mouse_sensitivity, deg_to_rad(-84.0), deg_to_rad(84.0))
-			head.rotation.x = _pitch
-			if viewmodel != null:
-				viewmodel.add_mouse_sway(mm.relative)
-		return
-
-	if not is_alive:
-		if event.is_action_pressed("fire"):
-			_pick_next_spectate_target()
+		rotate_y(-mm.relative.x * GameState.mouse_sensitivity)
+		_pitch = clampf(_pitch - mm.relative.y * GameState.mouse_sensitivity, deg_to_rad(-84.0), deg_to_rad(84.0))
+		head.rotation.x = _pitch
+		if viewmodel != null:
+			viewmodel.add_mouse_sway(mm.relative)
 		return
 
 	if event.is_action_pressed("slot_melee"):
@@ -210,6 +222,8 @@ func _process(delta: float) -> void:
 		_damage_vignette = maxf(0.0, _damage_vignette - delta * 1.8)
 
 	if not is_alive:
+		if _death_respawn_lockout > 0.0:
+			_death_respawn_lockout = maxf(0.0, _death_respawn_lockout - delta)
 		_update_spectator_camera(delta)
 
 

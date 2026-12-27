@@ -309,10 +309,7 @@ func _process(delta: float) -> void:
 				if not c.is_alive and c.respawn_timer > 0.0:
 					c.respawn_timer -= delta
 					if c.respawn_timer <= 0.0:
-						var sp := current_map.get_safest_ffa_spawn(combatants)
-						c.spawn_at(sp.origin, sp.basis.get_euler().y)
-						if NetworkManager.is_online() and c.owner_peer_id > 1:
-							_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y)
+						_respawn_ffa_combatant(c)
 
 		if time_remaining <= 0.0:
 			if mode == GameConfig.GameMode.FREE_FOR_ALL:
@@ -426,6 +423,24 @@ func get_sorted_combatants() -> Array[Combatant]:
 	return copy
 
 
+func request_instant_ffa_respawn(combatant: Combatant) -> void:
+	if phase != MatchPhase.PLAYING or mode != GameConfig.GameMode.FREE_FOR_ALL:
+		return
+	if combatant == null or not is_instance_valid(combatant) or combatant.is_alive:
+		return
+	if NetworkManager.is_online() and not NetworkManager.is_host():
+		client_send_action("instant_respawn", 0)
+		return
+	_respawn_ffa_combatant(combatant)
+
+
+func _respawn_ffa_combatant(c: Combatant) -> void:
+	var sp := current_map.get_safest_ffa_spawn(combatants)
+	c.spawn_at(sp.origin, sp.basis.get_euler().y)
+	if NetworkManager.is_online() and c.owner_peer_id > 1:
+		_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y)
+
+
 # ============================================================================
 # LAN CLIENT -> HOST BRIDGE & AUTHORITATIVE RPCs
 # ============================================================================
@@ -476,7 +491,13 @@ func _rpc_client_action(action_name: String, arg: int) -> void:
 		return
 	var pid := multiplayer.get_remote_sender_id()
 	var c: Combatant = _peer_to_combatant.get(pid, null)
-	if c == null or not c.is_alive:
+	if c == null:
+		return
+	if action_name == "instant_respawn":
+		if phase == MatchPhase.PLAYING and mode == GameConfig.GameMode.FREE_FOR_ALL and not c.is_alive:
+			_respawn_ffa_combatant(c)
+		return
+	if not c.is_alive:
 		return
 	match action_name:
 		"select_melee":

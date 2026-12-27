@@ -36,6 +36,8 @@ var _banner_panel: PanelContainer
 var _banner_title: Label
 var _banner_sub: Label
 var _death_label: Label
+var _respawn_hint_panel: PanelContainer
+var _respawn_hint_label: Label
 
 # Killfeed
 var _killfeed_box: VBoxContainer
@@ -253,10 +255,13 @@ func _update_player_vitals() -> void:
 		var spec_hint := "\nSpectating: %s  [Left-Click: Next]" % spec_name if not spec_name.is_empty() else ""
 		if _match.mode == GameConfig.GameMode.FREE_FOR_ALL:
 			_death_label.text = "YOU WERE KILLED\nRESPAWNING IN %.1fs%s" % [maxf(0.0, _player.respawn_timer), spec_hint]
+			_respawn_hint_panel.visible = true
 		else:
 			_death_label.text = "ELIMINATED — WAITING FOR NEXT ROUND%s" % spec_hint
+			_respawn_hint_panel.visible = false
 	else:
 		_death_label.visible = false
+		_respawn_hint_panel.visible = false
 
 
 func _update_scoreboard_visibility() -> void:
@@ -449,6 +454,25 @@ func _build_hud_layout() -> void:
 	_death_label.modulate = Color(1.0, 0.45, 0.35)
 	_death_label.visible = false
 	add_child(_death_label)
+
+	# Bottom Death-Screen Hint for Instant FFA Respawn
+	_respawn_hint_panel = _make_panel()
+	_respawn_hint_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_respawn_hint_panel.offset_left = -220.0
+	_respawn_hint_panel.offset_right = 220.0
+	_respawn_hint_panel.offset_top = -64.0
+	_respawn_hint_panel.offset_bottom = -20.0
+	_respawn_hint_panel.visible = false
+	add_child(_respawn_hint_panel)
+
+	_respawn_hint_label = Label.new()
+	_respawn_hint_label.text = "PRESS [SPACE] TO RESPAWN IMMEDIATELY"
+	_respawn_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_respawn_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_respawn_hint_label.add_theme_font_override("font", GameState.get_mono_font())
+	_respawn_hint_label.add_theme_font_size_override("font_size", 16)
+	_respawn_hint_label.modulate = Color(1.0, 0.90, 0.42)
+	_respawn_hint_panel.add_child(_respawn_hint_label)
 
 	# Bottom-Left: Health & Consumables
 	var bl_panel := _make_panel()

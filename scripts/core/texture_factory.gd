@@ -389,6 +389,21 @@ func _build_texture(mat_name: String) -> ImageTexture:
 			_fill_noise(img, rng, Color(0.14, 0.20, 0.34), 0.03)
 			_fill_rect(img, 30, 0, 4, size, Color(0.78, 0.16, 0.18))
 
+		"face_gopnik_0":
+			_make_ps2_face(img, rng, Color(0.84, 0.68, 0.56), Color(0.14, 0.11, 0.09), false, true)
+
+		"face_gopnik_1":
+			_make_ps2_face(img, rng, Color(0.82, 0.65, 0.53), Color(0.24, 0.17, 0.11), true, false)
+
+		"face_gopnik_2":
+			_make_ps2_face(img, rng, Color(0.86, 0.70, 0.58), Color(0.11, 0.10, 0.11), false, false)
+
+		"face_cop_0":
+			_make_ps2_face(img, rng, Color(0.83, 0.67, 0.55), Color(0.16, 0.13, 0.10), false, true)
+
+		"face_cop_1":
+			_make_ps2_face(img, rng, Color(0.80, 0.63, 0.52), Color(0.26, 0.19, 0.13), false, false)
+
 		_:
 			_fill_noise(img, rng, Color(0.5, 0.5, 0.5), 0.05)
 
@@ -400,6 +415,102 @@ func _make_tracksuit(img: Image, rng: RandomNumberGenerator, base: Color, stripe
 	_fill_rect(img, 24, 0, 3, img.get_height(), stripe)
 	_fill_rect(img, 30, 0, 3, img.get_height(), stripe)
 	_fill_rect(img, 36, 0, 3, img.get_height(), stripe)
+
+
+@warning_ignore("integer_division")
+func _make_ps2_face(img: Image, rng: RandomNumberGenerator, skin: Color, hair: Color, with_shades: bool, with_stubble: bool) -> void:
+	# Cylindrical head UV layout (64x64):
+	# u = 0.5 (x = 32) is front center of face (-Z); u = 0.0 / 1.0 (x = 0 / 63) is back of head (+Z).
+	# v = 0.0 (y = 0) is bottom of chin; v = 1.0 (y = 63) is crown of skull (flipped for Godot Image Y-down: y=0 top, y=63 bottom).
+	var w := img.get_width()
+	var h := img.get_height()
+	_fill_noise(img, rng, skin, 0.025)
+
+	var skin_shadow := skin.darkened(0.16)
+	var skin_deep := skin.darkened(0.28)
+	var skin_hi := skin.lightened(0.08)
+	var stubble_col := skin.lerp(hair, 0.28)
+
+	# 1. Hair / Slavic short buzzcut across crown, back of head, and sideburns
+	_fill_rect(img, 0, 0, w, 16, hair)
+	# Back of head hair (x < 17 and x > 47, down to nape y = 44)
+	_fill_rect(img, 0, 14, 17, 30, hair)
+	_fill_rect(img, 47, 14, 17, 30, hair)
+	# Tapered temples & sideburns framing the face
+	_fill_rect(img, 16, 14, 4, 18, hair)
+	_fill_rect(img, 44, 14, 4, 18, hair)
+	_fill_rect(img, 19, 14, 3, 6, hair)
+	_fill_rect(img, 42, 14, 3, 6, hair)
+	# Subtle fade / noise on hair
+	for y in range(0, 44):
+		for x in range(w):
+			var c := img.get_pixel(x, y)
+			if c.is_equal_approx(hair):
+				var n := rng.randf_range(-0.03, 0.03)
+				img.set_pixel(x, y, Color(clampf(c.r + n, 0, 1), clampf(c.g + n, 0, 1), clampf(c.b + n, 0, 1)))
+
+	# 2. Cheekbone shading & jaw contour (gives classic PS2 painted lighting depth!)
+	_fill_rect(img, 20, 34, 4, 12, skin_shadow)
+	_fill_rect(img, 40, 34, 4, 12, skin_shadow)
+	_fill_rect(img, 24, 52, 16, 8, skin_shadow) # Under-jaw / chin shadow
+
+	# 3. Optional light Slavic stubble across jaw & upper lip
+	if with_stubble:
+		for y in range(42, 56):
+			for x in range(21, 43):
+				if rng.randf() < 0.65:
+					img.set_pixel(x, y, img.get_pixel(x, y).lerp(stubble_col, 0.55))
+
+	# 4. Brow ridge shadow + stern eyebrows (y = 24..26)
+	_fill_rect(img, 23, 25, 8, 2, skin_shadow)
+	_fill_rect(img, 33, 25, 8, 2, skin_shadow)
+	_fill_rect(img, 23, 24, 7, 2, hair.darkened(0.1))
+	_fill_rect(img, 34, 24, 7, 2, hair.darkened(0.1))
+
+	# 5. Eyes or retro PS2 dark shades (y = 28..32)
+	if with_shades:
+		var frame := Color(0.06, 0.06, 0.07)
+		var lens := Color(0.11, 0.13, 0.16)
+		var glint := Color(0.45, 0.50, 0.56)
+		_fill_rect(img, 20, 27, 24, 2, frame)
+		_fill_rect(img, 22, 27, 9, 6, frame)
+		_fill_rect(img, 33, 27, 9, 6, frame)
+		_fill_rect(img, 23, 28, 7, 4, lens)
+		_fill_rect(img, 34, 28, 7, 4, lens)
+		img.set_pixel(24, 29, glint)
+		img.set_pixel(25, 29, glint)
+		img.set_pixel(35, 29, glint)
+		img.set_pixel(36, 29, glint)
+	else:
+		# Soft shadowed eye sockets
+		_fill_rect(img, 23, 27, 7, 5, skin_shadow)
+		_fill_rect(img, 34, 27, 7, 5, skin_shadow)
+		# Eye whites (sclera)
+		var sclera := Color(0.88, 0.86, 0.83)
+		var iris := Color(0.16, 0.22, 0.28)
+		var pupil := Color(0.06, 0.06, 0.07)
+		_fill_rect(img, 24, 29, 5, 2, sclera)
+		_fill_rect(img, 35, 29, 5, 2, sclera)
+		# Upper eyelid lash line
+		_fill_rect(img, 24, 28, 5, 1, skin_deep)
+		_fill_rect(img, 35, 28, 5, 1, skin_deep)
+		# Irises & pupils
+		_fill_rect(img, 26, 29, 2, 2, iris)
+		_fill_rect(img, 36, 29, 2, 2, iris)
+		img.set_pixel(26, 29, pupil)
+		img.set_pixel(37, 29, pupil)
+
+	# 6. Nose highlight & underside nostril shadow (x = 30..33, y = 29..39)
+	_fill_rect(img, 31, 29, 2, 8, skin_hi)
+	_fill_rect(img, 30, 37, 4, 2, skin_shadow)
+	img.set_pixel(30, 38, skin_deep)
+	img.set_pixel(33, 38, skin_deep)
+
+	# 7. Stern mouth & lower lip shadow (x = 28..35, y = 43..46)
+	var lip_col := Color(0.56, 0.36, 0.31)
+	_fill_rect(img, 28, 44, 8, 1, lip_col.darkened(0.22))
+	_fill_rect(img, 29, 45, 6, 1, lip_col)
+	_fill_rect(img, 30, 47, 4, 1, skin_shadow)
 
 
 func _fill_noise(img: Image, rng: RandomNumberGenerator, base: Color, variance: float) -> void:
