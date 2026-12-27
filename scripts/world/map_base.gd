@@ -177,8 +177,8 @@ func find_nav_path(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
 	if flat_dist < 16.0 and absf(to_pos.y - from_pos.y) < 0.75 and _is_walk_segment_clear(from_pos, to_pos):
 		return PackedVector3Array([to_pos])
 
-	var start_id := astar.get_closest_point(from_pos)
-	var end_id := astar.get_closest_point(to_pos)
+	var start_id := _get_best_waypoint_id(from_pos)
+	var end_id := _get_best_waypoint_id(to_pos)
 	if start_id == -1 or end_id == -1:
 		return PackedVector3Array([to_pos])
 
@@ -219,6 +219,46 @@ func find_nav_path(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
 	return out
 
 
+func _get_best_waypoint_id(pos: Vector3) -> int:
+	## Prefers the closest waypoint on roughly the same elevation with unobstructed walk clearance,
+	## preventing bots near walls/corners from targeting a nearby waypoint on the other side of a wall.
+	if _waypoint_positions.is_empty():
+		return -1
+	var candidates: Array[Dictionary] = []
+	for i in range(_waypoint_positions.size()):
+		var wp := _waypoint_positions[i]
+		var dy := absf(wp.y - pos.y)
+		var flat_d_sq := Vector2(wp.x - pos.x, wp.z - pos.z).length_squared()
+		# Heavily weight vertical elevation differences so multi-floor maps stay on the right floor
+		var weighted_d_sq := flat_d_sq + dy * dy * 16.0
+		candidates.append({"id": i, "d": weighted_d_sq, "dy": dy})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["d"]) < float(b["d"])
+	)
+	var check_limit := mini(10, candidates.size())
+	for k in range(check_limit):
+		var cid: int = int(candidates[k]["id"])
+		if float(candidates[k]["dy"]) <= 1.5 and _is_walk_segment_clear(pos, _waypoint_positions[cid]):
+			return cid
+	return int(candidates[0]["id"])
+
+
+func get_nearest_clear_waypoint(pos: Vector3, min_dist: float = 1.2) -> Vector3:
+	var best_pos := Vector3.ZERO
+	var best_d_sq := INF
+	var min_d_sq := min_dist * min_dist
+	for wp: Vector3 in _waypoint_positions:
+		if absf(wp.y - pos.y) > 1.5:
+			continue
+		var d_sq := Vector2(wp.x - pos.x, wp.z - pos.z).length_squared()
+		if d_sq < min_d_sq or d_sq >= best_d_sq:
+			continue
+		if _is_walk_segment_clear(pos, wp):
+			best_d_sq = d_sq
+			best_pos = wp
+	return best_pos
+
+
 func _is_walk_segment_clear(a: Vector3, b: Vector3) -> bool:
 	var w3d := get_world_3d()
 	if w3d == null:
@@ -228,12 +268,13 @@ func _is_walk_segment_clear(a: Vector3, b: Vector3) -> bool:
 	if delta_v.length_squared() < 0.04:
 		return true
 	var right := delta_v.normalized().cross(Vector3.UP) * 0.36
-	var h_off := Vector3(0.0, 0.85, 0.0)
-	for side_mult: float in [0.0, -1.0, 1.0]:
-		var off := h_off + right * side_mult
-		var q := PhysicsRayQueryParameters3D.create(a + off, b + off, GameConfig.LAYER_WORLD)
-		if not space.intersect_ray(q).is_empty():
-			return false
+	for h_y: float in [0.45, 0.95]:
+		var h_off := Vector3(0.0, h_y, 0.0)
+		for side_mult: float in [0.0, -1.0, 1.0]:
+			var off := h_off + right * side_mult
+			var q := PhysicsRayQueryParameters3D.create(a + off, b + off, GameConfig.LAYER_WORLD)
+			if not space.intersect_ray(q).is_empty():
+				return false
 	return true
 
 

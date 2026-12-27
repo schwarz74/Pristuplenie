@@ -59,6 +59,11 @@ var _cover_is_half: bool = false
 var _cover_has_peek: bool = false
 var _cover_timer: float = 0.0
 var _cover_search_cooldown: float = 0.0
+var _cover_move_timer: float = 0.0
+var _cover_peek_move_timer: float = 0.0
+var _cover_no_sight_timer: float = 0.0
+var _cover_enter_time: float = 0.0
+var _bad_cover_spots: Array[Dictionary] = [] # {"pos": Vector3, "expiry": float}
 var _peek_threat_pos: Vector3 = Vector3.ZERO
 var _peek_lost_sight_timer: float = 0.0
 var _just_took_hit: bool = false
@@ -77,6 +82,14 @@ var _strafe_timer: float = 0.0
 var _stuck_check_timer: float = 0.0
 var _stuck_check_pos: Vector3 = Vector3.ZERO
 var _stuck_strikes: int = 0
+var _long_stuck_timer: float = 0.0
+var _long_stuck_pos: Vector3 = Vector3.ZERO
+var _unstuck_timer: float = 0.0
+var _unstuck_dir: Vector3 = Vector3.ZERO
+var _avoid_turn_sign: float = 1.0
+var _avoid_sign_timer: float = 0.0
+var _waypoint_stall_timer: float = 0.0
+var _last_path_idx: int = -1
 var _aim_error_rad: float = 0.052
 
 
@@ -117,6 +130,11 @@ func _on_spawned() -> void:
 	_cover_phase = CoverPhase.NONE
 	_cover_timer = 0.0
 	_cover_search_cooldown = 0.0
+	_cover_move_timer = 0.0
+	_cover_peek_move_timer = 0.0
+	_cover_no_sight_timer = 0.0
+	_cover_enter_time = 0.0
+	_bad_cover_spots.clear()
 	_peek_lost_sight_timer = 0.0
 	_under_fire_timer = 0.0
 	_just_took_hit = false
@@ -129,6 +147,14 @@ func _on_spawned() -> void:
 	_stuck_check_timer = 0.0
 	_stuck_check_pos = global_position
 	_stuck_strikes = 0
+	_long_stuck_timer = 0.0
+	_long_stuck_pos = global_position
+	_unstuck_timer = 0.0
+	_unstuck_dir = Vector3.ZERO
+	_avoid_turn_sign = 1.0 if randf() < 0.5 else -1.0
+	_avoid_sign_timer = 0.0
+	_waypoint_stall_timer = 0.0
+	_last_path_idx = -1
 	is_crouching = false
 	if visuals != null:
 		visuals.set_head_look_yaw(0.0)
@@ -183,6 +209,7 @@ func _process_combatant(delta: float) -> void:
 	_strafe_timer -= delta
 	_cover_search_cooldown = maxf(0.0, _cover_search_cooldown - delta)
 	_under_fire_timer = maxf(0.0, _under_fire_timer - delta)
+	_avoid_sign_timer = maxf(0.0, _avoid_sign_timer - delta)
 
 	if _think_timer <= 0.0:
 		_think_timer = randf_range(0.24, 0.38) if _is_easy_ai() else randf_range(0.14, 0.24)
@@ -194,56 +221,67 @@ func _process_combatant(delta: float) -> void:
 	var use_whiskers := true
 	var desired_head_yaw := 0.0
 
-	match _state:
-		AIState.HEAL:
-			var heal_result := _tick_heal_state(delta)
-			move_dir = heal_result["move_dir"]
-			speed = heal_result["speed"]
-			want_crouch = heal_result["crouch"]
-			use_whiskers = heal_result["whiskers"]
+	if _unstuck_timer > 0.0:
+		# Active corner/cover escape maneuver overrides normal steering briefly
+		_unstuck_timer = maxf(0.0, _unstuck_timer - delta)
+		move_dir = _tick_unstuck_escape()
+		speed = GameConfig.SPRINT_SPEED * 0.88 * get_move_speed_multiplier()
+		want_crouch = false
+		use_whiskers = false
+		_face_direction(move_dir, delta * 9.0)
+		if _unstuck_timer <= 0.0 and _state == AIState.PATROL:
+			_pick_roam_destination()
+	else:
+		match _state:
+			AIState.HEAL:
+				var heal_result := _tick_heal_state(delta)
+				move_dir = heal_result["move_dir"]
+				speed = heal_result["speed"]
+				want_crouch = heal_result["crouch"]
+				use_whiskers = heal_result["whiskers"]
 
-		AIState.COMBAT:
-			var combat_result := _tick_ranged_combat_state(delta)
-			move_dir = combat_result["move_dir"]
-			speed = combat_result["speed"]
-			want_crouch = combat_result["crouch"]
-			use_whiskers = combat_result["whiskers"]
+			AIState.COMBAT:
+				var combat_result := _tick_ranged_combat_state(delta)
+				move_dir = combat_result["move_dir"]
+				speed = combat_result["speed"]
+				want_crouch = combat_result["crouch"]
+				use_whiskers = combat_result["whiskers"]
 
-		AIState.MELEE_CHASE:
-			var melee_result := _tick_melee_chase_state(delta)
-			move_dir = melee_result["move_dir"]
-			speed = melee_result["speed"]
-			want_crouch = false
-			desired_head_yaw = melee_result["head_yaw"]
-			use_whiskers = melee_result["whiskers"]
+			AIState.MELEE_CHASE:
+				var melee_result := _tick_melee_chase_state(delta)
+				move_dir = melee_result["move_dir"]
+				speed = melee_result["speed"]
+				want_crouch = false
+				desired_head_yaw = melee_result["head_yaw"]
+				use_whiskers = melee_result["whiskers"]
 
-		AIState.TAKE_COVER:
-			var cover_result := _tick_take_cover_state(delta)
-			move_dir = cover_result["move_dir"]
-			speed = cover_result["speed"]
-			want_crouch = cover_result["crouch"]
-			desired_head_yaw = cover_result["head_yaw"]
-			use_whiskers = cover_result["whiskers"]
+			AIState.TAKE_COVER:
+				var cover_result := _tick_take_cover_state(delta)
+				move_dir = cover_result["move_dir"]
+				speed = cover_result["speed"]
+				want_crouch = cover_result["crouch"]
+				desired_head_yaw = cover_result["head_yaw"]
+				use_whiskers = cover_result["whiskers"]
 
-		AIState.SEEK_PICKUP:
-			var pickup_result := _tick_seek_pickup_state(delta)
-			move_dir = pickup_result["move_dir"]
-			speed = pickup_result["speed"]
-			desired_head_yaw = pickup_result["head_yaw"]
-			use_whiskers = pickup_result["whiskers"]
+			AIState.SEEK_PICKUP:
+				var pickup_result := _tick_seek_pickup_state(delta)
+				move_dir = pickup_result["move_dir"]
+				speed = pickup_result["speed"]
+				desired_head_yaw = pickup_result["head_yaw"]
+				use_whiskers = pickup_result["whiskers"]
 
-		AIState.PATROL:
-			if _path.is_empty() or _path_idx >= _path.size():
-				_pick_roam_destination()
-			move_dir = _follow_path_dir(1.05)
-			# Brisk roaming when unarmed so bots actively scour the map for firearms
-			if not has_primary:
-				speed = GameConfig.SPRINT_SPEED * 0.88 * get_move_speed_multiplier()
-			else:
-				speed = GameConfig.WALK_SPEED * 0.98 * get_move_speed_multiplier()
-			# Natural left-right head scanning so the bot's vision cone sweeps rooms & lanes
-			_scan_phase += delta * _scan_speed
-			desired_head_yaw = sin(_scan_phase) * 0.44
+			AIState.PATROL:
+				if _path.is_empty() or _path_idx >= _path.size():
+					_pick_roam_destination()
+				move_dir = _follow_path_dir(1.15)
+				# Brisk roaming when unarmed so bots actively scour the map for firearms
+				if not has_primary:
+					speed = GameConfig.SPRINT_SPEED * 0.88 * get_move_speed_multiplier()
+				else:
+					speed = GameConfig.WALK_SPEED * 0.98 * get_move_speed_multiplier()
+				# Natural left-right head scanning so the bot's vision cone sweeps rooms & lanes
+				_scan_phase += delta * _scan_speed
+				desired_head_yaw = sin(_scan_phase) * 0.44
 
 	# Apply crouch and enforce crouch speed limit
 	is_crouching = want_crouch
@@ -260,7 +298,7 @@ func _process_combatant(delta: float) -> void:
 		move_dir = _apply_obstacle_avoidance(move_dir)
 
 	# Face movement direction in non-facing states
-	if _state == AIState.PATROL or _state == AIState.HEAL:
+	if _unstuck_timer <= 0.0 and (_state == AIState.PATROL or _state == AIState.HEAL):
 		if move_dir.length_squared() > 0.01:
 			_face_direction(move_dir, delta * 7.5)
 
@@ -272,7 +310,7 @@ func _process_combatant(delta: float) -> void:
 		velocity.y -= GameConfig.GRAVITY * delta
 	move_and_slide_with_step_up(delta)
 
-	# Rolling-window stuck detection (catches both stalling and walking in place)
+	# Rolling-window stuck detection (catches stalling, corner jittering, and cover deadlocks)
 	_update_stuck_recovery(delta, move_dir)
 
 
@@ -378,11 +416,13 @@ func _evaluate_state() -> void:
 
 	# 4. RANGED WEAPON BEHAVIOR
 	# If currently ducking behind cover mid-firefight, allow finishing the short duck-and-peek cycle
-	if _state == AIState.COMBAT and _cover_phase == CoverPhase.DUCKING and _target_enemy != null and is_instance_valid(_target_enemy) and _target_enemy.is_alive:
+	# (never lock in DUCKING indefinitely if the enemy hasn't been seen recently or while escaping)
+	if _unstuck_timer <= 0.0 and _state == AIState.COMBAT and _cover_phase == CoverPhase.DUCKING and _cover_no_sight_timer < 2.6 and _target_enemy != null and is_instance_valid(_target_enemy) and _target_enemy.is_alive:
 		if seen_enemy != null:
 			_target_enemy = seen_enemy
 			_target_aim_point = seen_enemy_pt
 			_peek_threat_pos = seen_enemy.global_position
+			_cover_no_sight_timer = 0.0
 		return
 
 	# Engage any visible enemy using active cover tactics
@@ -589,6 +629,9 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 		_target_aim_point = vis["point"]
 		_peek_threat_pos = _target_enemy.global_position
 		_peek_lost_sight_timer = 0.0
+		_cover_no_sight_timer = 0.0
+	else:
+		_cover_no_sight_timer += delta
 
 	# Face enemy when visible, or last peek threat position when tucked behind cover
 	var face_target := _target_enemy.global_position if can_see else _peek_threat_pos
@@ -600,9 +643,19 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 	if _cover_phase == CoverPhase.NONE and can_see and _cover_search_cooldown <= 0.0:
 		_ensure_cover_spot(_target_enemy.global_position, true, w_data.bot_preferred_range)
 
+	# Safety valve: never camp the same cover spot indefinitely without seeing the enemy
+	if _cover_phase != CoverPhase.NONE and not can_see and _cover_no_sight_timer >= 3.4:
+		_blacklist_cover_spot(_cover_pos, 7.0)
+		_cover_phase = CoverPhase.NONE
+		_cover_search_cooldown = 2.0
+		_target_enemy = null
+		_enter_patrol()
+		return result
+
 	# Handle Cover Substates
 	match _cover_phase:
 		CoverPhase.MOVING:
+			_cover_move_timer += delta
 			if not can_see and _under_fire_timer <= 0.0:
 				# Lost sight of enemy before even reaching cover -> don't chase through walls
 				_target_enemy = null
@@ -611,8 +664,10 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 				return result
 
 			var to_cov := Vector3(_cover_pos.x - global_position.x, 0.0, _cover_pos.z - global_position.z)
-			if to_cov.length() <= 0.85:
+			if to_cov.length() <= 0.90:
 				# Reached cover! Duck first if reloading/hit/low HP, otherwise peek & shoot
+				_cover_move_timer = 0.0
+				_cover_peek_move_timer = 0.0
 				if is_reloading or _just_took_hit or health < max_health * 0.55:
 					_cover_phase = CoverPhase.DUCKING
 					_cover_timer = randf_range(0.60, 1.15)
@@ -620,10 +675,15 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 				else:
 					_cover_phase = CoverPhase.PEEKING
 					_cover_timer = _get_burst_duration(w_data)
+			elif _cover_move_timer >= 2.8:
+				# Could not reach cover cleanly -> abandon & blacklist this spot
+				_blacklist_cover_spot(_cover_pos, 8.0)
+				_cover_phase = CoverPhase.NONE
+				_cover_search_cooldown = 2.2
 			else:
 				result["move_dir"] = to_cov.normalized()
 				result["speed"] = GameConfig.SPRINT_SPEED * 0.90 * get_move_speed_multiplier()
-				result["whiskers"] = to_cov.length() > 1.3
+				result["whiskers"] = to_cov.length() > 0.95
 				# Suppress/return fire while moving into cover if enemy is visible & in range
 				if can_see and dist <= w_data.max_range * 0.94:
 					_fire_at_aim_point(_target_aim_point, 1.30)
@@ -631,9 +691,10 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 		CoverPhase.DUCKING:
 			_cover_timer -= delta
 			var to_cov := Vector3(_cover_pos.x - global_position.x, 0.0, _cover_pos.z - global_position.z)
-			if to_cov.length() > 0.35:
+			if to_cov.length() > 0.48 and to_cov.length() < 2.2 and _cover_move_timer < 1.1 and _has_walk_clearance(_cover_pos):
+				_cover_move_timer += delta
 				result["move_dir"] = to_cov.normalized()
-				result["whiskers"] = false
+				result["whiskers"] = true
 			result["crouch"] = true
 
 			# If our cover got flanked (hit while ducking or enemy has clear shot at our crouched chest), relocate
@@ -642,6 +703,7 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 				_just_took_hit = false
 				if _cover_search_cooldown <= 0.0:
 					var threat_ref := _target_enemy.global_position if can_see else _peek_threat_pos
+					_blacklist_cover_spot(_cover_pos, 5.0)
 					_cover_phase = CoverPhase.NONE
 					_ensure_cover_spot(threat_ref, true, w_data.bot_preferred_range)
 				return result
@@ -651,6 +713,7 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 				if _cover_has_peek:
 					_cover_phase = CoverPhase.PEEKING
 					_cover_timer = _get_burst_duration(w_data)
+					_cover_peek_move_timer = 0.0
 					_peek_lost_sight_timer = 0.0
 					_arm_easy_reaction_delay(false)
 				else:
@@ -664,13 +727,26 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 			_cover_timer -= delta
 			result["crouch"] = false
 			var to_peek := Vector3(_cover_peek_pos.x - global_position.x, 0.0, _cover_peek_pos.z - global_position.z)
-			var at_peek := to_peek.length() <= 0.70
+			var at_peek := to_peek.length() <= 0.78
 
 			if not at_peek:
+				_cover_peek_move_timer += delta
+				if _cover_peek_move_timer >= 1.25:
+					# Snagged on corner trying to step out to peek -> drop this cover spot immediately!
+					_blacklist_cover_spot(_cover_pos, 9.0)
+					_blacklist_cover_spot(_cover_peek_pos, 9.0)
+					_cover_phase = CoverPhase.NONE
+					_cover_search_cooldown = 2.4
+					if not can_see:
+						_target_enemy = null
+						_enter_patrol()
+						_begin_unstuck_escape(Vector3.ZERO)
+					return result
 				result["move_dir"] = to_peek.normalized()
 				result["speed"] = GameConfig.WALK_SPEED * 0.92 * get_move_speed_multiplier()
-				result["whiskers"] = false
+				result["whiskers"] = to_peek.length() > 0.85
 			else:
+				_cover_peek_move_timer = 0.0
 				# Small micro-strafe while peeking so bot isn't frozen still
 				if _strafe_timer <= 0.0:
 					_strafe_timer = randf_range(0.35, 0.75)
@@ -678,7 +754,7 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 				var right := flat_to.normalized().cross(Vector3.UP).normalized() if dist > 0.2 else Vector3.RIGHT
 				if _cover_is_half:
 					result["move_dir"] = right * _strafe_dir * 0.35
-					result["whiskers"] = false
+					result["whiskers"] = true
 
 			if can_see:
 				if dist <= w_data.max_range * 0.95:
@@ -688,10 +764,11 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 					_cover_phase = CoverPhase.NONE
 					_ensure_cover_spot(_target_enemy.global_position, true, w_data.bot_preferred_range)
 					return result
-			elif at_peek:
-				# Popped out of cover and enemy is no longer visible -> don't chase through walls!
-				_peek_lost_sight_timer += delta
-				if _peek_lost_sight_timer >= 0.70:
+			else:
+				# Always advance lost-sight timer when enemy is unseen (prevents infinite DUCK<->PEEK loop!)
+				if at_peek or _cover_peek_move_timer >= 0.45:
+					_peek_lost_sight_timer += delta
+				if _peek_lost_sight_timer >= 0.75:
 					_target_enemy = null
 					_cover_phase = CoverPhase.NONE
 					_enter_patrol()
@@ -700,8 +777,14 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 			# Duck back into cover on reload, taking a hit, or end of firing burst
 			if is_reloading or _just_took_hit or _cover_timer <= 0.0:
 				_just_took_hit = false
-				_cover_phase = CoverPhase.DUCKING
-				_cover_timer = randf_range(0.55, 1.15)
+				if not can_see and _peek_lost_sight_timer >= 0.40:
+					_target_enemy = null
+					_cover_phase = CoverPhase.NONE
+					_enter_patrol()
+				else:
+					_cover_phase = CoverPhase.DUCKING
+					_cover_move_timer = 0.0
+					_cover_timer = randf_range(0.55, 1.15)
 
 		CoverPhase.NONE:
 			# Open skirmish fallback when no cover is nearby
@@ -759,12 +842,19 @@ func _tick_take_cover_state(delta: float) -> Dictionary:
 
 	if _cover_phase != CoverPhase.NONE:
 		var to_cov := Vector3(_cover_pos.x - global_position.x, 0.0, _cover_pos.z - global_position.z)
-		if to_cov.length() > 0.85:
+		if to_cov.length() > 0.90:
 			_cover_phase = CoverPhase.MOVING
-			result["move_dir"] = to_cov.normalized()
-			result["whiskers"] = to_cov.length() > 1.35
+			_cover_move_timer += delta
+			if _cover_move_timer >= 2.6:
+				_blacklist_cover_spot(_cover_pos, 8.0)
+				_cover_phase = CoverPhase.NONE
+				_cover_search_cooldown = 2.0
+			else:
+				result["move_dir"] = to_cov.normalized()
+				result["whiskers"] = to_cov.length() > 0.95
 		else:
 			_cover_phase = CoverPhase.DUCKING
+			_cover_move_timer = 0.0
 			result["crouch"] = true
 			result["whiskers"] = false
 	else:
@@ -780,7 +870,7 @@ func _tick_take_cover_state(delta: float) -> Dictionary:
 	return result
 
 
-func _tick_heal_state(_delta: float) -> Dictionary:
+func _tick_heal_state(delta: float) -> Dictionary:
 	var result := {
 		"move_dir": Vector3.ZERO,
 		"speed": GameConfig.WALK_SPEED * 0.88 * get_move_speed_multiplier(),
@@ -796,15 +886,22 @@ func _tick_heal_state(_delta: float) -> Dictionary:
 	# If we have a cover spot, retreat into it and crouch while healing
 	if _cover_phase != CoverPhase.NONE:
 		var to_cov := Vector3(_cover_pos.x - global_position.x, 0.0, _cover_pos.z - global_position.z)
-		if to_cov.length() > 0.70:
-			result["move_dir"] = to_cov.normalized()
-			result["speed"] = GameConfig.SPRINT_SPEED * 0.90 * get_move_speed_multiplier()
-			result["whiskers"] = to_cov.length() > 1.3
-			# Start smoking Cigarettes on the run; wait to reach cover for slow Vodka
-			if not is_consuming and has_consumable and held_consumable_id == GameConfig.ConsumableId.CIGARETTE:
-				start_held_consumable()
-			return result
+		if to_cov.length() > 0.85:
+			_cover_move_timer += delta
+			if _cover_move_timer >= 2.4:
+				_blacklist_cover_spot(_cover_pos, 8.0)
+				_cover_phase = CoverPhase.NONE
+				_cover_search_cooldown = 2.0
+			else:
+				result["move_dir"] = to_cov.normalized()
+				result["speed"] = GameConfig.SPRINT_SPEED * 0.90 * get_move_speed_multiplier()
+				result["whiskers"] = to_cov.length() > 0.95
+				# Start smoking Cigarettes on the run; wait to reach cover for slow Vodka
+				if not is_consuming and has_consumable and held_consumable_id == GameConfig.ConsumableId.CIGARETTE:
+					start_held_consumable()
+				return result
 		else:
+			_cover_move_timer = 0.0
 			result["crouch"] = true
 			result["whiskers"] = false
 			if not is_consuming and has_consumable:
@@ -853,7 +950,7 @@ func _fire_at_aim_point(target_pt: Vector3, error_mult: float) -> void:
 # ============================================================================
 
 func _ensure_cover_spot(threat_pos: Vector3, want_peek: bool, preferred_range: float) -> void:
-	_cover_search_cooldown = randf_range(1.0, 1.6)
+	_cover_search_cooldown = randf_range(1.1, 1.8)
 	var found := _find_cover_spot(threat_pos, want_peek, preferred_range)
 	if found["found"]:
 		_cover_pos = found["cover_pos"]
@@ -861,8 +958,58 @@ func _ensure_cover_spot(threat_pos: Vector3, want_peek: bool, preferred_range: f
 		_cover_is_half = found["is_half_cover"]
 		_cover_has_peek = found["has_peek"]
 		_cover_phase = CoverPhase.MOVING
+		_cover_move_timer = 0.0
+		_cover_peek_move_timer = 0.0
+		_cover_no_sight_timer = 0.0
+		_cover_enter_time = _elapsed_time
 	else:
 		_cover_phase = CoverPhase.NONE
+
+
+func _blacklist_cover_spot(pos: Vector3, duration: float = 8.0) -> void:
+	_bad_cover_spots.append({"pos": pos, "expiry": _elapsed_time + duration})
+	if _bad_cover_spots.size() > 12:
+		_bad_cover_spots.pop_front()
+
+
+func _is_cover_spot_blacklisted(pos: Vector3) -> bool:
+	for i in range(_bad_cover_spots.size() - 1, -1, -1):
+		if _elapsed_time >= float(_bad_cover_spots[i]["expiry"]):
+			_bad_cover_spots.remove_at(i)
+			continue
+		if ( _bad_cover_spots[i]["pos"] as Vector3 ).distance_squared_to(pos) < 2.6 * 2.6:
+			return true
+	return false
+
+
+func _has_capsule_clearance(space: PhysicsDirectSpaceState3D, pos: Vector3, radius: float = 0.48) -> bool:
+	## Verifies a candidate stand/cover/peek position has enough horizontal clearance
+	## for the bot's 0.38m capsule so it never wedges into a wall or tight corner.
+	for h_y: float in [0.45, 1.25]:
+		var center := pos + Vector3(0.0, h_y, 0.0)
+		for k in range(6):
+			var ang := TAU * float(k) / 6.0
+			var edge := center + Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)
+			var q := PhysicsRayQueryParameters3D.create(center, edge, GameConfig.LAYER_WORLD, [get_rid()])
+			if not space.intersect_ray(q).is_empty():
+				return false
+	return true
+
+
+func _has_walk_clearance_between(a: Vector3, b: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var delta_v := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	if delta_v.length_squared() < 0.04:
+		return true
+	var right := delta_v.normalized().cross(Vector3.UP) * 0.38
+	for h_y: float in [0.45, 1.05]:
+		var h := Vector3(0.0, h_y, 0.0)
+		for mult: float in [0.0, -1.0, 1.0]:
+			var off := h + right * mult
+			var q := PhysicsRayQueryParameters3D.create(a + off, b + off, GameConfig.LAYER_WORLD, [get_rid()])
+			if not space.intersect_ray(q).is_empty():
+				return false
+	return true
 
 
 func _find_cover_spot(threat_pos: Vector3, want_peek: bool, preferred_range: float) -> Dictionary:
@@ -917,11 +1064,13 @@ func _find_cover_spot(threat_pos: Vector3, want_peek: bool, preferred_range: flo
 		if absf(p.y - global_position.y) > 1.15:
 			continue
 
-		# 2. Verify direct unobstructed movement path from bot to candidate
+		# 2. Skip recently failed/stuck cover spots and verify direct unobstructed path
+		if _is_cover_spot_blacklisted(p):
+			continue
 		if not _has_walk_clearance(p):
 			continue
 
-		# 3. Verify candidate is NOT inside/wedged into geometry (head-level clearance)
+		# 3. Verify candidate is NOT inside/wedged into geometry (head & capsule clearance)
 		var head_q := PhysicsRayQueryParameters3D.create(
 			p + Vector3(0.0, 0.35, 0.0),
 			p + Vector3(0.0, 1.65, 0.0),
@@ -929,6 +1078,8 @@ func _find_cover_spot(threat_pos: Vector3, want_peek: bool, preferred_range: flo
 			[get_rid()]
 		)
 		if not space.intersect_ray(head_q).is_empty():
+			continue
+		if not _has_capsule_clearance(space, p, 0.48):
 			continue
 
 		# 4. Check cover protection against threat at crouched eye height (1.06m)
@@ -1023,14 +1174,12 @@ func _is_valid_peek_point(space: PhysicsDirectSpaceState3D, from_cover: Vector3,
 	if absf(grounded.y - from_cover.y) > 0.75:
 		return false
 
-	# Clear step from cover to peek spot
-	var step_q := PhysicsRayQueryParameters3D.create(
-		from_cover + Vector3(0.0, 0.90, 0.0),
-		grounded + Vector3(0.0, 0.90, 0.0),
-		GameConfig.LAYER_WORLD,
-		[get_rid()]
-	)
-	if not space.intersect_ray(step_q).is_empty():
+	# Clear capsule-width step from cover to peek spot & enough room to stand cleanly
+	if _is_cover_spot_blacklisted(grounded):
+		return false
+	if not _has_capsule_clearance(space, grounded, 0.45):
+		return false
+	if not _has_walk_clearance_between(from_cover, grounded):
 		return false
 
 	# Clear line of sight from peek eye position to threat
@@ -1164,23 +1313,7 @@ func _find_visible_pickup(want_weapon: bool, match_weapon_id: int = -1) -> Picku
 # ============================================================================
 
 func _has_walk_clearance(target_pos: Vector3) -> bool:
-	var space := get_world_3d().direct_space_state
-	var delta_v := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
-	if delta_v.length_squared() < 0.09:
-		return true
-	var right := delta_v.normalized().cross(Vector3.UP) * 0.34
-	var h := Vector3(0.0, 0.85, 0.0)
-	for mult: float in [0.0, -1.0, 1.0]:
-		var off := h + right * mult
-		var q := PhysicsRayQueryParameters3D.create(
-			global_position + off,
-			target_pos + off,
-			GameConfig.LAYER_WORLD,
-			[get_rid()]
-		)
-		if not space.intersect_ray(q).is_empty():
-			return false
-	return true
+	return _has_walk_clearance_between(global_position, target_pos)
 
 
 func _request_path(target_pos: Vector3) -> void:
@@ -1190,6 +1323,8 @@ func _request_path(target_pos: Vector3) -> void:
 	else:
 		_path = PackedVector3Array([target_pos])
 		_path_idx = 0
+	_waypoint_stall_timer = 0.0
+	_last_path_idx = -1
 
 
 func _pick_roam_destination() -> void:
@@ -1231,11 +1366,22 @@ func _follow_path_dir(reach_dist: float) -> Vector3:
 	while not _path.is_empty() and _path_idx < _path.size():
 		var target := _path[_path_idx]
 		var to_pt := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
-		if to_pt.length() < reach_dist and absf(target.y - global_position.y) < 1.35:
+		if to_pt.length() < reach_dist and absf(target.y - global_position.y) < 1.45:
 			_path_idx += 1
+			_waypoint_stall_timer = 0.0
 			continue
 		return to_pt.normalized() if to_pt.length_squared() > 0.001 else Vector3.ZERO
 	return Vector3.ZERO
+
+
+func _cast_feeler_dist(space: PhysicsDirectSpaceState3D, dir: Vector3, max_len: float, mask: int) -> float:
+	var min_d := max_len
+	for h_y: float in [0.45, 1.08]:
+		var orig := global_position + Vector3(0.0, h_y, 0.0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(orig, orig + dir * max_len, mask, [get_rid()]))
+		if not hit.is_empty():
+			min_d = minf(min_d, orig.distance_to(hit["position"]))
+	return min_d
 
 
 func _apply_obstacle_avoidance(move_dir: Vector3) -> Vector3:
@@ -1245,79 +1391,233 @@ func _apply_obstacle_avoidance(move_dir: Vector3) -> Vector3:
 	flat_dir = flat_dir.normalized()
 
 	var space := get_world_3d().direct_space_state
-	var origin := global_position + Vector3(0.0, 0.72, 0.0)
-	var feeler_len := 1.30
+	var feeler_len := 1.40
+	var wide_len := 1.55
 
-	var dir_left := flat_dir.rotated(Vector3.UP, 0.56)
-	var dir_right := flat_dir.rotated(Vector3.UP, -0.56)
+	var dir_l := flat_dir.rotated(Vector3.UP, 0.58)
+	var dir_r := flat_dir.rotated(Vector3.UP, -0.58)
+	var dir_wl := flat_dir.rotated(Vector3.UP, 1.26)
+	var dir_wr := flat_dir.rotated(Vector3.UP, -1.26)
 
-	var hit_c := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + flat_dir * feeler_len, GameConfig.LAYER_WORLD, [get_rid()]))
-	var hit_l := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + dir_left * feeler_len, GameConfig.LAYER_WORLD, [get_rid()]))
-	var hit_r := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + dir_right * feeler_len, GameConfig.LAYER_WORLD, [get_rid()]))
+	var d_c := _cast_feeler_dist(space, flat_dir, feeler_len, GameConfig.LAYER_WORLD | GameConfig.LAYER_COMBATANT)
+	var d_l := _cast_feeler_dist(space, dir_l, feeler_len, GameConfig.LAYER_WORLD)
+	var d_r := _cast_feeler_dist(space, dir_r, feeler_len, GameConfig.LAYER_WORLD)
 
-	var steer := flat_dir
 	var right_vec := flat_dir.cross(Vector3.UP).normalized()
+	var blocked_c := d_c < feeler_len - 0.02
+	var blocked_l := d_l < feeler_len - 0.02
+	var blocked_r := d_r < feeler_len - 0.02
 
-	if not hit_c.is_empty():
-		var dist_l := origin.distance_to(hit_l["position"]) if not hit_l.is_empty() else feeler_len + 1.0
-		var dist_r := origin.distance_to(hit_r["position"]) if not hit_r.is_empty() else feeler_len + 1.0
-		if dist_l > dist_r + 0.05:
-			steer = (flat_dir * 0.25 - right_vec * 0.95).normalized()
-		elif dist_r > dist_l + 0.05:
-			steer = (flat_dir * 0.25 + right_vec * 0.95).normalized()
-		else:
-			steer = (flat_dir * 0.20 + right_vec * _strafe_dir * 0.95).normalized()
-	elif not hit_l.is_empty() and hit_r.is_empty():
-		steer = (flat_dir + right_vec * 0.65).normalized()
-	elif not hit_r.is_empty() and hit_l.is_empty():
-		steer = (flat_dir - right_vec * 0.65).normalized()
+	if blocked_c:
+		var d_wl := _cast_feeler_dist(space, dir_wl, wide_len, GameConfig.LAYER_WORLD)
+		var d_wr := _cast_feeler_dist(space, dir_wr, wide_len, GameConfig.LAYER_WORLD)
+		var left_score := d_l + d_wl * 1.15
+		var right_score := d_r + d_wr * 1.15
 
-	return steer
+		# Commit consistently to one side for a brief window to prevent corner ping-pong jitter
+		if _avoid_sign_timer <= 0.0:
+			if left_score > right_score + 0.12:
+				_avoid_turn_sign = -1.0
+			elif right_score > left_score + 0.12:
+				_avoid_turn_sign = 1.0
+			else:
+				_avoid_turn_sign = _strafe_dir
+			_avoid_sign_timer = 0.55
+
+		if blocked_l and blocked_r:
+			# Concave corner pocket! Steer sharply out along the more open wide/rear side
+			var back_diag := (-flat_dir * 0.45 + right_vec * _avoid_turn_sign * 0.90).normalized()
+			var open_wide := dir_wr if _avoid_turn_sign > 0.0 else dir_wl
+			if (d_wr if _avoid_turn_sign > 0.0 else d_wl) > 0.95:
+				return open_wide
+			return back_diag
+
+		# Single wall / pillar ahead: slide cleanly tangent to it without pushing deep into the corner
+		return (flat_dir * 0.12 + right_vec * _avoid_turn_sign * 0.98).normalized()
+
+	if blocked_l and not blocked_r:
+		return (flat_dir * 0.78 + right_vec * 0.62).normalized()
+	if blocked_r and not blocked_l:
+		return (flat_dir * 0.78 - right_vec * 0.62).normalized()
+	if blocked_l and blocked_r and (d_l < 0.75 or d_r < 0.75):
+		# Pinching through a tight gap or furniture snag: bias toward wider side
+		var bias := -0.45 if d_l > d_r else 0.45
+		return (flat_dir * 0.88 + right_vec * bias).normalized()
+
+	return flat_dir
+
+
+func _tick_unstuck_escape() -> Vector3:
+	if _unstuck_dir.length_squared() < 0.01:
+		_unstuck_dir = _find_best_escape_direction(Vector3.ZERO)
+	# If current escape vector becomes blocked ahead, immediately rotate to an open direction
+	var space := get_world_3d().direct_space_state
+	if _cast_feeler_dist(space, _unstuck_dir, 0.95, GameConfig.LAYER_WORLD) < 0.68:
+		_unstuck_dir = _find_best_escape_direction(-_unstuck_dir)
+	return _unstuck_dir
+
+
+func _find_best_escape_direction(wall_away_normal: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var clear_wp := Vector3.ZERO
+	if _map_ref != null and _map_ref.has_method("get_nearest_clear_waypoint"):
+		clear_wp = _map_ref.call("get_nearest_clear_waypoint", global_position, 1.6)
+	var to_wp := Vector3(clear_wp.x - global_position.x, 0.0, clear_wp.z - global_position.z)
+	var has_wp_hint := clear_wp != Vector3.ZERO and to_wp.length_squared() > 0.25
+	var wp_dir := to_wp.normalized() if has_wp_hint else Vector3.ZERO
+
+	var best_dir := -global_transform.basis.z
+	best_dir.y = 0.0
+	if best_dir.length_squared() < 0.01:
+		best_dir = Vector3.FORWARD
+	else:
+		best_dir = (-best_dir).normalized()
+	var best_score := -9999.0
+
+	for i in range(12):
+		var ang := TAU * float(i) / 12.0
+		var cand := Vector3(cos(ang), 0.0, sin(ang))
+		var clear_d := _cast_feeler_dist(space, cand, 4.5, GameConfig.LAYER_WORLD)
+		if clear_d < 0.75:
+			continue
+		var score := clear_d * 2.0 + randf_range(0.0, 0.6)
+		if wall_away_normal.length_squared() > 0.01:
+			score += cand.dot(wall_away_normal.normalized()) * 2.2
+		if has_wp_hint:
+			score += cand.dot(wp_dir) * 2.6
+		if score > best_score:
+			best_score = score
+			best_dir = cand
+
+	return best_dir
+
+
+func _begin_unstuck_escape(wall_away_normal: Vector3) -> void:
+	_unstuck_dir = _find_best_escape_direction(wall_away_normal)
+	_unstuck_timer = randf_range(0.55, 0.85)
+	_avoid_turn_sign = -_avoid_turn_sign
+	_avoid_sign_timer = 0.75
+	_strafe_dir = -_strafe_dir
+
+
+func _has_low_step_obstacle_ahead(move_dir: Vector3) -> bool:
+	var flat_dir := Vector3(move_dir.x, 0.0, move_dir.z)
+	if flat_dir.length_squared() < 0.01:
+		return false
+	flat_dir = flat_dir.normalized()
+	var space := get_world_3d().direct_space_state
+	var low_orig := global_position + Vector3(0.0, 0.42, 0.0)
+	var high_orig := global_position + Vector3(0.0, 1.25, 0.0)
+	var low_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(low_orig, low_orig + flat_dir * 1.15, GameConfig.LAYER_WORLD, [get_rid()]))
+	var high_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(high_orig, high_orig + flat_dir * 1.25, GameConfig.LAYER_WORLD, [get_rid()]))
+	return (not low_hit.is_empty()) and high_hit.is_empty()
+
+
+func _collect_wall_away_normal() -> Vector3:
+	var away := Vector3.ZERO
+	for i in range(get_slide_collision_count()):
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var n := col.get_normal()
+		if absf(n.y) < 0.65:
+			away += Vector3(n.x, 0.0, n.z)
+	return away.normalized() if away.length_squared() > 0.01 else Vector3.ZERO
 
 
 func _update_stuck_recovery(delta: float, move_dir: Vector3) -> void:
-	# Do not treat intentional stationary cover ducking or consuming as stuck
-	var intentionally_stationary := is_consuming or (_state == AIState.COMBAT and _cover_phase == CoverPhase.DUCKING) or (_state == AIState.TAKE_COVER and is_crouching)
-	if intentionally_stationary or move_dir.length_squared() < 0.04:
+	# Track stalled patrol waypoint progress even if bot orbits around a waypoint
+	if _state == AIState.PATROL and not _path.is_empty() and _path_idx < _path.size():
+		if _path_idx != _last_path_idx:
+			_last_path_idx = _path_idx
+			_waypoint_stall_timer = 0.0
+		else:
+			_waypoint_stall_timer += delta
+			if _waypoint_stall_timer >= 4.5:
+				_waypoint_stall_timer = 0.0
+				_pick_roam_destination()
+	else:
+		_waypoint_stall_timer = 0.0
+
+	# Only treat as intentionally stationary during active stationary healing or brief, settled cover crouch
+	var holding_cover_cleanly := (
+		(_state == AIState.COMBAT and _cover_phase == CoverPhase.DUCKING and move_dir.length_squared() < 0.04 and _cover_no_sight_timer < 2.2)
+		or (_state == AIState.TAKE_COVER and _cover_phase == CoverPhase.DUCKING and is_crouching and _under_fire_timer > 0.0)
+	)
+	var intentionally_stationary := (is_consuming and move_dir.length_squared() < 0.04) or holding_cover_cleanly
+	if intentionally_stationary:
 		_stuck_check_timer = 0.0
 		_stuck_check_pos = global_position
+		_long_stuck_timer = 0.0
+		_long_stuck_pos = global_position
 		_stuck_strikes = 0
 		return
 
+	# 1. Medium-window displacement check: catches bots oscillating/jittering in place at corners or cover!
+	_long_stuck_timer += delta
+	if _long_stuck_timer >= 2.1:
+		var net_moved := Vector2(global_position.x - _long_stuck_pos.x, global_position.z - _long_stuck_pos.z).length()
+		_long_stuck_timer = 0.0
+		_long_stuck_pos = global_position
+		if net_moved < 1.25 and move_dir.length_squared() >= 0.04:
+			_trigger_stuck_recovery(move_dir, true)
+			return
+
+	if move_dir.length_squared() < 0.04:
+		_stuck_check_timer = 0.0
+		_stuck_check_pos = global_position
+		return
+
+	# 2. Short-window stall check
 	_stuck_check_timer += delta
-	if _stuck_check_timer < 0.75:
+	if _stuck_check_timer < 0.62:
 		return
 
 	var moved_flat := Vector2(global_position.x - _stuck_check_pos.x, global_position.z - _stuck_check_pos.z).length()
 	_stuck_check_timer = 0.0
 	_stuck_check_pos = global_position
 
-	if moved_flat < 0.60:
-		_stuck_strikes += 1
-		if is_on_floor():
-			velocity.y = GameConfig.JUMP_VELOCITY * 0.78
-
-		# If stuck trying to reach a specific pickup, temporarily ignore it and roam
-		if _state == AIState.SEEK_PICKUP and _target_pickup != null and is_instance_valid(_target_pickup):
-			_ignored_pickups[_target_pickup.get_instance_id()] = _elapsed_time + 4.5
-			_target_pickup = null
-			_enter_patrol()
-			_pick_roam_destination()
-			return
-
-		# If stuck moving to cover, drop that cover spot
-		if _cover_phase == CoverPhase.MOVING:
-			_cover_phase = CoverPhase.NONE
-			_cover_search_cooldown = 1.2
-			return
-
-		# Flip strafe direction and pick a fresh patrol destination
-		_strafe_dir = -_strafe_dir
-		if _state == AIState.PATROL or _stuck_strikes >= 2:
-			_stuck_strikes = 0
-			_pick_roam_destination()
+	if moved_flat < 0.48:
+		_trigger_stuck_recovery(move_dir, false)
 	else:
 		_stuck_strikes = 0
+
+
+func _trigger_stuck_recovery(move_dir: Vector3, force_escape: bool) -> void:
+	_stuck_strikes += 1
+	var wall_away := _collect_wall_away_normal()
+
+	# Jump ONLY if a low prop/curb is blocking our path (not against tall walls/corners)
+	if is_on_floor() and _has_low_step_obstacle_ahead(move_dir):
+		velocity.y = GameConfig.JUMP_VELOCITY * 0.82
+
+	# If stuck trying to reach a specific pickup, temporarily ignore it and escape
+	if _state == AIState.SEEK_PICKUP and _target_pickup != null and is_instance_valid(_target_pickup):
+		_ignored_pickups[_target_pickup.get_instance_id()] = _elapsed_time + 6.0
+		_target_pickup = null
+		_enter_patrol()
+		_begin_unstuck_escape(wall_away)
+		_pick_roam_destination()
+		return
+
+	# If stuck in ANY cover phase (MOVING, PEEKING, or DUCKING), blacklist & abandon cover immediately!
+	if _cover_phase != CoverPhase.NONE:
+		_blacklist_cover_spot(_cover_pos, 9.0)
+		_blacklist_cover_spot(_cover_peek_pos, 9.0)
+		_cover_phase = CoverPhase.NONE
+		_cover_search_cooldown = 2.4
+		_begin_unstuck_escape(wall_away)
+		if _state == AIState.TAKE_COVER or _state == AIState.PATROL:
+			_enter_patrol()
+			_pick_roam_destination()
+		return
+
+	# Actively steer out of the corner / snag and re-pick destination if persistent
+	_begin_unstuck_escape(wall_away)
+	if force_escape or _state == AIState.PATROL or _stuck_strikes >= 2:
+		_stuck_strikes = 0
+		if _state == AIState.PATROL:
+			_pick_roam_destination()
 
 
 func _face_direction(dir: Vector3, weight: float) -> void:
