@@ -33,6 +33,14 @@ func apply_snapshot(state: Dictionary) -> void:
 	var yaw: float = float(state["yaw"])
 	var alive_flag: bool = bool(state["alive"])
 
+	if state.has("team") and state.has("var"):
+		var net_team: GameConfig.Team = int(state["team"]) as GameConfig.Team
+		var net_var: int = int(state["var"])
+		if net_team != team or net_var != variant_index:
+			set_faction_appearance(net_team, net_var)
+			_last_visual_weapon = -1
+			_last_visual_consuming = false
+
 	if not _has_net_pose:
 		global_position = pos
 		rotation.y = yaw

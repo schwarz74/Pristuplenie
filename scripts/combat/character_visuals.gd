@@ -35,8 +35,10 @@ var _mesh_instances: Array[MeshInstance3D] = []
 
 func build(team: GameConfig.Team, variant_idx: int, display_name: String, show_nametag: bool = true) -> void:
 	for child: Node in get_children():
+		remove_child(child)
 		child.queue_free()
 	_mesh_instances.clear()
+	_held_mesh = null
 	_is_dead = false
 	_is_two_handed = false
 

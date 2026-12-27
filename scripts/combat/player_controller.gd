@@ -84,6 +84,11 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 	## and alive state from the Host without overriding local smooth camera movement.
 	var prev_hp := health
 	var alive_flag: bool = bool(state["alive"])
+	if state.has("team") and state.has("var"):
+		var net_team: GameConfig.Team = int(state["team"]) as GameConfig.Team
+		var net_var: int = int(state["var"])
+		if net_team != team or net_var != variant_index:
+			set_faction_appearance(net_team, net_var)
 	health = float(state["hp"])
 	kills = int(state["kills"])
 	deaths = int(state["deaths"])
@@ -161,6 +166,9 @@ func _on_spawned() -> void:
 		viewmodel.set_reloading(false)
 		viewmodel.set_zoom_factor(0.0)
 		viewmodel.show_weapon(get_active_weapon_id())
+	if match_mode == GameConfig.GameMode.FREE_FOR_ALL:
+		var role_str := "RUSSIAN COP" if team == GameConfig.Team.COPS else "GOPNIK"
+		status_message.emit("Spawned as %s" % role_str)
 
 
 func _on_died() -> void:

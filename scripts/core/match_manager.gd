@@ -254,8 +254,11 @@ func _start_round() -> void:
 	if mode == GameConfig.GameMode.FREE_FOR_ALL:
 		time_remaining = GameState.ffa_match_duration
 		for i in range(combatants.size()):
+			var c := combatants[i]
+			if c.owner_peer_id >= 1:
+				_randomize_ffa_faction(c)
 			var sp := current_map.get_spawn_transform(GameConfig.Team.NONE, i)
-			combatants[i].spawn_at(sp.origin, sp.basis.get_euler().y)
+			c.spawn_at(sp.origin, sp.basis.get_euler().y)
 		_broadcast_banner("FREE FOR ALL - FIGHT!", "Most kills when timer ends wins!", 3.2)
 	else:
 		time_remaining = GameState.tdm_round_duration
@@ -448,11 +451,19 @@ func request_instant_ffa_respawn(combatant: Combatant) -> void:
 	_respawn_ffa_combatant(combatant)
 
 
+func _randomize_ffa_faction(c: Combatant) -> void:
+	var rand_team := GameConfig.Team.GOPNIKS if randi() % 2 == 0 else GameConfig.Team.COPS
+	var rand_variant := randi() % 4
+	c.set_faction_appearance(rand_team, rand_variant)
+
+
 func _respawn_ffa_combatant(c: Combatant) -> void:
+	if c.owner_peer_id >= 1:
+		_randomize_ffa_faction(c)
 	var sp := current_map.get_safest_ffa_spawn(combatants)
 	c.spawn_at(sp.origin, sp.basis.get_euler().y)
 	if NetworkManager.is_online() and c.owner_peer_id > 1:
-		_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y)
+		_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y, int(c.team), c.variant_index)
 
 
 func _find_grounded_drop_position(origin_pos: Vector3) -> Vector3:
@@ -588,8 +599,10 @@ func _rpc_world_snapshot(states: Array, server_time: float) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_force_respawn(pos: Vector3, yaw: float) -> void:
+func _rpc_force_respawn(pos: Vector3, yaw: float, team_int: int = -1, var_idx: int = -1) -> void:
 	if human_player != null:
+		if team_int >= 0:
+			human_player.set_faction_appearance(team_int as GameConfig.Team, maxi(0, var_idx))
 		human_player.spawn_at(pos, yaw)
 
 
