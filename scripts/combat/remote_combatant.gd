@@ -48,6 +48,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	_net_target_pos = pos
 	_net_target_yaw = yaw
 
+	max_health = GameState.starting_health
 	health = float(state["hp"])
 	kills = int(state["kills"])
 	deaths = int(state["deaths"])

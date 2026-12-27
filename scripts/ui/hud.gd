@@ -201,12 +201,18 @@ func _update_player_vitals() -> void:
 		for bar: ColorRect in _crosshair_bars:
 			bar.color = ch_col
 
-	# Health bar (scales to custom Starting Health from Main Menu Gameplay Settings)
-	var hp := int(ceilf(_player.health))
+	# Health bar (shows spectated player's HP when spectating; scales to custom Starting Health)
+	var hp_target: Combatant = _player
+	if not _player.is_alive:
+		var spec_target := _player.get_spectate_target()
+		if spec_target != null:
+			hp_target = spec_target
+
+	var hp := int(ceilf(hp_target.health))
 	_health_label.text = "+ %d HP" % hp
-	_health_bar.max_value = _player.max_health
-	_health_bar.value = _player.health
-	var hp_ratio := _player.health / maxf(1.0, _player.max_health)
+	_health_bar.max_value = hp_target.max_health
+	_health_bar.value = hp_target.health
+	var hp_ratio := hp_target.health / maxf(1.0, hp_target.max_health)
 	if hp_ratio > 0.60:
 		_health_label.modulate = Color(0.55, 0.92, 0.52)
 	elif hp_ratio > 0.30:

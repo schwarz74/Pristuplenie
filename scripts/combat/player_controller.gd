@@ -504,9 +504,16 @@ func _update_spectator_camera(delta: float) -> void:
 			head.look_at(body_pt, Vector3.UP)
 
 
-func get_spectate_name() -> String:
+func get_spectate_target() -> Combatant:
 	if _spectate_target != null and is_instance_valid(_spectate_target) and _spectate_target.is_alive:
-		return _spectate_target.display_name
+		return _spectate_target
+	return null
+
+
+func get_spectate_name() -> String:
+	var target := get_spectate_target()
+	if target != null:
+		return target.display_name
 	return ""
 
 
