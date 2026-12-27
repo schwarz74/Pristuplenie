@@ -57,7 +57,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	if alive_flag != is_alive:
 		is_alive = alive_flag
 		if not is_alive:
-			AudioSynth.play_3d(AudioSynth.get_random_death_sound_key(), get_eye_position(), -1.0, 38.0, 0.06)
+			AudioSynth.play_3d(AudioSynth.get_random_death_sound_key(team), get_eye_position(), -1.0, 38.0, 0.06)
 		collision_layer = GameConfig.LAYER_COMBATANT if is_alive else 0
 		if collision_shape != null:
 			collision_shape.disabled = not is_alive
@@ -110,5 +110,6 @@ func _physics_process(delta: float) -> void:
 
 	var move_delta := global_position - prev_pos
 	var horiz_speed := Vector2(move_delta.x, move_delta.z).length() / maxf(delta, 0.001)
+	_tick_footsteps(delta, horiz_speed, absf(move_delta.y) < 0.12)
 	if visuals != null:
 		visuals.update_animation(delta, horiz_speed, is_crouching)

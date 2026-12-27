@@ -55,6 +55,8 @@ var _consume_sound_timer: float = 0.0
 # Movement & voice shout state
 var is_crouching: bool = false
 var _shout_timer: float = 12.0
+var _footstep_timer: float = 0.0
+var _was_grounded_audio: bool = true
 
 const STAND_CAPSULE_HEIGHT: float = 1.78
 const CROUCH_CAPSULE_HEIGHT: float = 1.24
@@ -136,6 +138,8 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	is_consuming = false
 	consume_timer = 0.0
 	_shout_timer = randf_range(5.0, 18.0)
+	_footstep_timer = 0.20
+	_was_grounded_audio = true
 
 	collision_layer = GameConfig.LAYER_COMBATANT
 	if collision_shape != null:
@@ -174,10 +178,45 @@ func _physics_process(delta: float) -> void:
 	_tick_faction_shout(delta)
 	_process_combatant(delta)
 	_update_crouch_collider(delta)
+	_tick_footsteps(delta, Vector2(velocity.x, velocity.z).length(), is_on_floor())
 
 	if visuals != null:
 		var horiz_speed := Vector2(velocity.x, velocity.z).length()
 		visuals.update_animation(delta, horiz_speed, is_crouching)
+
+
+func _tick_footsteps(delta: float, horiz_speed: float, grounded: bool) -> void:
+	if not is_alive:
+		return
+	# Subtle landing boot/sneaker thump when touching down from a jump
+	if grounded and not _was_grounded_audio and velocity.y <= 0.2:
+		_play_footstep_sfx(true)
+		_footstep_timer = 0.24
+	_was_grounded_audio = grounded
+
+	if not grounded or horiz_speed < 1.35:
+		_footstep_timer = minf(_footstep_timer, 0.14)
+		return
+
+	_footstep_timer -= delta
+	if _footstep_timer <= 0.0:
+		_play_footstep_sfx(false)
+		if is_crouching:
+			_footstep_timer = 0.56
+		elif horiz_speed >= GameConfig.SPRINT_SPEED * 0.90:
+			_footstep_timer = 0.30
+		else:
+			_footstep_timer = 0.42
+
+
+func _play_footstep_sfx(is_landing: bool) -> void:
+	var step_key := AudioSynth.get_random_footstep_sound_key(team)
+	var db_2d := -8.5 if is_landing else (-18.5 if is_crouching else -12.5)
+	var db_3d := -5.5 if is_landing else (-17.5 if is_crouching else -8.5)
+	if is_human:
+		AudioSynth.play_2d(step_key, db_2d, 0.08)
+	else:
+		AudioSynth.play_3d(step_key, global_position + Vector3(0.0, 0.12, 0.0), db_3d, 20.0, 0.09)
 
 
 func _update_crouch_collider(delta: float) -> void:
@@ -613,7 +652,7 @@ func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weapon
 		var head_thresh := 0.96 if hit_target.is_crouching else 1.34
 		var is_head := hit_pos.y >= hit_target.global_position.y + head_thresh
 		var dmg := w_data.damage * (w_data.headshot_multiplier if is_head else 1.0)
-		AudioSynth.play_3d("melee_hit", hit_pos, -1.0, 24.0)
+		AudioSynth.play_3d(AudioSynth.get_melee_hit_sound_key(w_data.id), hit_pos, -1.0, 24.0)
 		TracerEffect.spawn_impact(get_tree().current_scene, hit_pos, true)
 		var killed := hit_target.take_damage(dmg, self, w_data.short_name, is_head)
 		hit_confirmed.emit(hit_target, is_head, killed)
@@ -692,10 +731,11 @@ func take_damage(amount: float, attacker: Combatant, weapon_name: String, is_hea
 	if visuals != null:
 		visuals.trigger_hit_flash()
 
+	var hurt_key := AudioSynth.get_random_hurt_sound_key(team)
 	if is_human:
-		AudioSynth.play_2d("hurt", -2.0)
+		AudioSynth.play_2d(hurt_key, -2.0, 0.05)
 	else:
-		AudioSynth.play_3d("hurt", global_position, -4.0, 22.0)
+		AudioSynth.play_3d(hurt_key, get_eye_position(), -3.0, 26.0, 0.06)
 
 	damaged.emit(self, attacker, amount, is_headshot)
 
@@ -710,7 +750,7 @@ func _die(killer: Combatant, weapon_name: String, is_headshot: bool) -> void:
 	is_reloading = false
 	is_consuming = false
 	deaths += 1
-	var death_key := AudioSynth.get_random_death_sound_key()
+	var death_key := AudioSynth.get_random_death_sound_key(team)
 	if is_human:
 		AudioSynth.play_2d(death_key, -1.0, 0.04)
 	else:

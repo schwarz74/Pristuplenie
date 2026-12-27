@@ -96,7 +96,7 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 
 	if health < prev_hp - 0.5 and alive_flag:
 		_damage_vignette = clampf(_damage_vignette + (prev_hp - health) * 0.015, 0.25, 0.92)
-		AudioSynth.play_2d("hurt", -2.0)
+		AudioSynth.play_2d(AudioSynth.get_random_hurt_sound_key(team), -2.0, 0.05)
 
 	var prev_wpn := get_active_weapon_id()
 	var prev_cons := is_consuming
@@ -126,7 +126,7 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 	if alive_flag != is_alive:
 		if not alive_flag:
 			is_alive = false
-			AudioSynth.play_2d(AudioSynth.get_random_death_sound_key(), -1.0, 0.04)
+			AudioSynth.play_2d(AudioSynth.get_random_death_sound_key(team), -1.0, 0.04)
 			collision_layer = 0
 			if collision_shape != null:
 				collision_shape.disabled = true
@@ -276,6 +276,7 @@ func _physics_process(delta: float) -> void:
 		_tick_faction_shout(delta)
 	_process_combatant(delta)
 	_update_crouch_collider(delta)
+	_tick_footsteps(delta, horizontal_speed, is_on_floor())
 
 
 func _process_combatant(delta: float) -> void:
