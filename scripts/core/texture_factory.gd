@@ -50,6 +50,12 @@ func get_material(mat_name: String, uv_scale: Vector3 = Vector3.ONE) -> Standard
 		"fluorescent":
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			mat.albedo_color = Color(0.92, 0.98, 0.90)
+		"backrooms_light":
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(0.98, 0.95, 0.72)
+		"backrooms_light_off":
+			mat.roughness = 0.50
+			mat.metallic = 0.05
 
 	_materials[cache_key] = mat
 	return mat
@@ -388,6 +394,73 @@ func _build_texture(mat_name: String) -> ImageTexture:
 		"cop_uniform":
 			_fill_noise(img, rng, Color(0.14, 0.20, 0.34), 0.03)
 			_fill_rect(img, 30, 0, 4, size, Color(0.78, 0.16, 0.18))
+
+		"backrooms_wallpaper":
+			# Iconic Level 0 mono-yellow wallpaper with repeating stripes, diamond/arrow motif & damp baseboard stain
+			_fill_noise(img, rng, Color(0.75, 0.69, 0.40), 0.04)
+			for x in range(0, size, 8):
+				for y in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.08))
+					if x + 1 < size:
+						img.set_pixel(x + 1, y, img.get_pixel(x + 1, y).lightened(0.04))
+			# Subtle repeating retro arrow/damask wallpaper motif
+			for ry in range(4, size - 8, 16):
+				for rx in range(2, size - 6, 16):
+					var m_col := Color(0.62, 0.56, 0.31)
+					_fill_rect(img, rx + 2, ry, 2, 6, m_col)
+					img.set_pixel(rx + 1, ry + 1, m_col)
+					img.set_pixel(rx + 4, ry + 1, m_col)
+					img.set_pixel(rx, ry + 3, m_col)
+					img.set_pixel(rx + 5, ry + 3, m_col)
+			# Damp brownish water-stain gradient along bottom edge
+			for y in range(52, size):
+				var damp := float(y - 52) / 12.0
+				for x in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.28 * damp))
+
+		"backrooms_carpet":
+			# Damp, stained mustard-beige commercial office carpet
+			_fill_noise(img, rng, Color(0.56, 0.49, 0.28), 0.07)
+			for y in range(0, size, 2):
+				for x in range(0, size, 4):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.07))
+			# Irregular damp water-stain blotches
+			for i in range(6):
+				var sx := rng.randi_range(6, size - 14)
+				var sy := rng.randi_range(6, size - 14)
+				var sw := rng.randi_range(6, 12)
+				var sh := rng.randi_range(6, 12)
+				for py in range(sy, mini(size, sy + sh)):
+					for px in range(sx, mini(size, sx + sw)):
+						img.set_pixel(px, py, img.get_pixel(px, py).darkened(0.14))
+
+		"backrooms_ceiling":
+			# Grimy suspended acoustic drop-ceiling tiles with metallic grid seams
+			_fill_noise(img, rng, Color(0.68, 0.65, 0.50), 0.05)
+			for i in range(180):
+				img.set_pixel(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1), Color(0.45, 0.43, 0.34))
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.36, 0.35, 0.30))
+				img.set_pixel(i, 1, Color(0.44, 0.43, 0.36))
+				img.set_pixel(i, 32, Color(0.36, 0.35, 0.30))
+				img.set_pixel(0, i, Color(0.36, 0.35, 0.30))
+				img.set_pixel(1, i, Color(0.44, 0.43, 0.36))
+				img.set_pixel(32, i, Color(0.36, 0.35, 0.30))
+
+		"backrooms_trim":
+			_fill_noise(img, rng, Color(0.32, 0.27, 0.16), 0.04)
+
+		"backrooms_damp_patch":
+			_fill_noise(img, rng, Color(0.28, 0.25, 0.14), 0.06)
+
+		"backrooms_light_off":
+			_fill_noise(img, rng, Color(0.42, 0.41, 0.35), 0.03)
+			for x in range(size):
+				img.set_pixel(x, 0, Color(0.22, 0.22, 0.20))
+				img.set_pixel(x, size - 1, Color(0.22, 0.22, 0.20))
+			for y in range(size):
+				img.set_pixel(0, y, Color(0.22, 0.22, 0.20))
+				img.set_pixel(size - 1, y, Color(0.22, 0.22, 0.20))
 
 		"face_gopnik_0":
 			_make_ps2_face(img, rng, Color(0.84, 0.68, 0.56), Color(0.14, 0.11, 0.09), false, true)

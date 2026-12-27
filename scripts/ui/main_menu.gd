@@ -24,7 +24,8 @@ const SPLASH_TEXTS: Array[String] = [
 	"Vodka = Full HP!",
 	"100% PS2 Dither!",
 	"No Auto-Regen!",
-	"4 Maps + LAN!",
+	"5 Maps + LAN!",
+	"Don't No-Clip!",
 ]
 
 # 3D Background Picture Nodes

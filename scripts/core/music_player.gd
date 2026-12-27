@@ -7,6 +7,7 @@ extends Node
 ##   - "apartments": Khrushchevka — 50Hz Hallway Fluorescent Hum, Pipe Drones & Radio Pulse
 ##   - "forest":     Les — Misty Taiga Wind Swells, Somber Russian String Drone & Wood Chimes
 ##   - "airport":    Aeroport — Vast Terminal HVAC Hum, Distant Jet Wash & Soviet PA Chimes
+##   - "backrooms":  Zakulisye — 60Hz Buzzing Fluorescent Tubes, Hollow Liminal Drone & Ballast Flicker
 
 const SAMPLE_RATE: int = 12000 # Warm lo-fi PS2 tape texture + fast synthesis
 const CROSSFADE_TIME: float = 1.25
@@ -109,6 +110,8 @@ func _get_or_build_track(track_id: String) -> AudioStreamWAV:
 			wav = _synth_forest_ambient()
 		"airport":
 			wav = _synth_airport_ambient()
+		"backrooms":
+			wav = _synth_backrooms_ambient()
 		_:
 			wav = _synth_courtyard_ambient()
 
@@ -396,6 +399,56 @@ func _synth_airport_ambient() -> AudioStreamWAV:
 		buf[i] = clampf(terminal_bed + sub_hum + pad + chime, -0.9, 0.9)
 
 	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
+	return _pack_loop_wav(buf)
+
+
+# ============================================================================
+# TRACK 6: ZAKULISYE (BACKROOMS) — 60Hz FLUORESCENT BUZZ & LIMINAL HUM (10s)
+# ============================================================================
+
+func _synth_backrooms_ambient() -> AudioStreamWAV:
+	var duration := 10.0
+	var count := int(duration * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2019
+	var room_lp := 0.0
+	var hiss_lp := 0.0
+
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+		room_lp += 0.035 * (n - room_lp)
+		hiss_lp += 0.22 * (n - hiss_lp)
+
+		# Iconic Level 0 incessant fluorescent tube hum (60Hz + 120Hz + 180Hz + 240Hz harmonics)
+		var ballast_wobble := 0.92 + 0.08 * sin(TAU * 0.4 * t) + 0.04 * sin(TAU * 13.0 * t)
+		var buzz := (
+			sin(TAU * 60.0 * t) * 0.14
+			+ sin(TAU * 120.0 * t) * 0.16
+			+ sin(TAU * 180.0 * t) * 0.07
+			+ sin(TAU * 240.0 * t) * 0.045
+		) * ballast_wobble
+
+		# Occasional subtle fluorescent starter flicker burst
+		var flick_t := fmod(t, 3.333)
+		var flicker := 0.0
+		if flick_t > 2.85 and flick_t < 3.05:
+			flicker = (hiss_lp - room_lp) * 0.14 * (0.5 + 0.5 * sin(TAU * 32.0 * t))
+
+		# Hollow liminal empty-room undertone (unsettling tritone-tinged low swell)
+		var swell := 0.55 + 0.45 * sin(TAU * 0.1 * t)
+		var liminal_drone := (
+			sin(TAU * 55.0 * t) * 0.08
+			+ sin(TAU * 77.78 * t) * 0.045
+			+ sin(TAU * 110.0 * t) * 0.04
+		) * swell
+
+		buf[i] = clampf(buzz + flicker + liminal_drone + room_lp * 0.16, -0.9, 0.9)
+
+	_crossfade_loop_seam(buf, int(0.6 * SAMPLE_RATE))
 	return _pack_loop_wav(buf)
 
 

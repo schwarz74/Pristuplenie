@@ -598,4 +598,11 @@ func _register_maps() -> void:
 			"subtitle": "Huge Soviet airport terminal: Check-In, Baggage Claim, Duty-Free, VIP & Gates.",
 			"scene_path": "res://scenes/maps/map_airport.tscn",
 		},
+		{
+			"id": "backrooms",
+			"name": "Zakulisye (Backrooms)",
+			"size_tag": "MEDIUM MAZE",
+			"subtitle": "Liminal Level 0 maze of buzzing yellow wallpaper corridors, damp carpet & pillar halls.",
+			"scene_path": "res://scenes/maps/map_backrooms.tscn",
+		},
 	]
