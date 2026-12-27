@@ -1,11 +1,13 @@
 class_name MainMenu
 extends Control
-## Minecraft-inspired PS2 Main Menu for Pristuplenie.
-## - Background: Live PS2-shaded picture of two Gopniks in front of a Soviet Khrushchevka.
-## - Title Screen: Bold logo + pulsing splash text at top, centered button stack from
-##   center-mid to center-bottom (Singleplayer, LAN Multiplayer, Gameplay, Video, Controls, Quit).
-## - Sub-Screens: Singleplayer Setup, LAN Lobby, Gameplay Settings, Video Settings
-##   (PS2 Filter, Resolution dropdown, Windowed/Borderless/Fullscreen), and Keybind Rebinding.
+## Soviet PS2 Crime-Dossier & CCTV Main Menu for Pristuplenie.
+## - Background: Live PS2-shaded 3D diorama of two Gopniks outside a Soviet Khrushchevka,
+##   framed in the right two-thirds with a subtle CCTV viewfinder overlay.
+## - Title Screen: Asymmetric left-hand Soviet Militsiya command rail with numbered operations
+##   (Deploy Solo, LAN Multiplayer, Gameplay Rules, Video & CRT, Audio Mixer, Controls, Quit),
+##   live hover briefing readout, and a bottom-right quick-deploy operative dossier badge.
+## - Sub-Screens: Singleplayer Setup, LAN Lobby, Gameplay Settings, Video Settings,
+##   Sound Settings, and Keybind Rebinding.
 
 enum Screen {
 	HOME,
@@ -17,16 +19,13 @@ enum Screen {
 	CONTROLS,
 }
 
-const SPLASH_TEXTS: Array[String] = [
-	"Cheeki Breeki!",
-	"Two Gopniks, One Dvor!",
-	"Now with Prokhodnyye!",
-	"Vodka = Full HP!",
-	"100% PS2 Dither!",
-	"No Auto-Regen!",
-	"8 Maps + LAN!",
-	"Don't No-Clip!",
-	"Check the Metro!",
+const DISPATCH_LINES: Array[String] = [
+	"DISPATCH // 8 SOVIET SECTORS ACTIVE — DVOR TO RED SQUARE",
+	"INTEL // NO HEALTH REGEN — SCAVENGE CIGARETTES & VODKA",
+	"INTEL // CHECK THE METRO TUNNELS & 3-FLOOR BASSEYN",
+	"ALERT // MILITSIYA PATROLS REPORTED NEAR KHRUSHCHEVKA",
+	"NOTICE // LAN MULTIPLAYER READY ON PORT 7777",
+	"REMINDER // ONE FIREARM AT A TIME — WATCH YOUR AMMO",
 ]
 
 # 3D Background Picture Nodes
@@ -35,9 +34,15 @@ var _bg_ps2_rect: ColorRect
 var _scrim: ColorRect
 var _bg_time: float = 0.0
 
-# Splash & Footer
-var _splash_lbl: Label
+# Home HUD & Dossier Widgets
+var _rec_dot_lbl: Label
+var _cam_clock_lbl: Label
+var _dispatch_lbl: Label
+var _dispatch_idx: int = 0
+var _dispatch_timer: float = 0.0
+var _hover_hint_lbl: Label
 var _footer_callsign_lbl: Label
+var _quick_op_lbl: Label
 
 # Screens map: Screen -> Control
 var _screens: Dictionary = {}
@@ -114,14 +119,30 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	_bg_time += delta
-	# Very subtle calm camera breathing on the framed two-Gopniks Khrushchevka picture
+	# Subtle handheld CCTV breathing framed to showcase the two Gopniks on the right side
 	if _bg_cam != null:
-		_bg_cam.position.x = sin(_bg_time * 0.32) * 0.18
-		_bg_cam.position.y = 1.68 + cos(_bg_time * 0.24) * 0.05
-	# Minecraft-style gentle pulse on the splash text
-	if _splash_lbl != null and _splash_lbl.visible:
-		var pulse := 1.0 + sin(_bg_time * 4.2) * 0.06
-		_splash_lbl.scale = Vector2(pulse, pulse)
+		_bg_cam.position.x = -1.35 + sin(_bg_time * 0.28) * 0.14
+		_bg_cam.position.y = 1.66 + cos(_bg_time * 0.22) * 0.04
+
+	# Blinking CCTV REC indicator & ticking 1999 VHS timecode
+	if _rec_dot_lbl != null and _rec_dot_lbl.visible:
+		_rec_dot_lbl.modulate.a = 1.0 if fmod(_bg_time, 1.2) < 0.65 else 0.22
+	if _cam_clock_lbl != null and _cam_clock_lbl.visible:
+		var total_s := 18 * 3600 + 42 * 60 + 14 + int(_bg_time)
+		@warning_ignore("integer_division")
+		var hh := (total_s / 3600) % 24
+		@warning_ignore("integer_division")
+		var mm := (total_s / 60) % 60
+		var ss := total_s % 60
+		_cam_clock_lbl.text = "1999-10-24  %02d:%02d:%02d  //  CH-04 DVOR" % [hh, mm, ss]
+
+	# Cycle Soviet terminal dispatch line every 5.5s
+	if _dispatch_lbl != null:
+		_dispatch_timer += delta
+		if _dispatch_timer >= 5.5:
+			_dispatch_timer = 0.0
+			_dispatch_idx = (_dispatch_idx + 1) % DISPATCH_LINES.size()
+			_dispatch_lbl.text = DISPATCH_LINES[_dispatch_idx]
 
 
 func _input(event: InputEvent) -> void:
@@ -249,30 +270,30 @@ func _build_gopnik_khrushchevka_backdrop() -> void:
 	root.add_child(porch_lamp)
 
 	# ========================================================================
-	# TWO GOPNIKS FRAMED IN FRONT OF THE KHRUSHCHEVKA (Flanking the Center Stack!)
+	# TWO GOPNIKS FRAMED IN FRONT OF THE KHRUSHCHEVKA (Right Two-Thirds Composition!)
 	# ========================================================================
 	# Gopnik #1 (Left): Standing tall in classic black 3-stripe tracksuit + flat cap holding AK-47
 	var gopnik_left := CharacterVisuals.new()
-	gopnik_left.position = Vector3(-2.35, 0.0, -1.6)
-	gopnik_left.rotation_degrees.y = -22.0
+	gopnik_left.position = Vector3(-1.35, 0.0, -1.65)
+	gopnik_left.rotation_degrees.y = -26.0
 	root.add_child(gopnik_left)
 	gopnik_left.build(GameConfig.Team.GOPNIKS, 0, "", false)
 	gopnik_left.set_held_weapon(GameConfig.WeaponId.AK47)
 
 	# Gopnik #2 (Right): Slav-squatting in burgundy 3-stripe tracksuit + beanie holding Vodka bottle!
 	var gopnik_right := CharacterVisuals.new()
-	gopnik_right.position = Vector3(2.35, 0.0, -1.4)
-	gopnik_right.rotation_degrees.y = 24.0
+	gopnik_right.position = Vector3(1.55, 0.0, -1.35)
+	gopnik_right.rotation_degrees.y = 22.0
 	root.add_child(gopnik_right)
 	gopnik_right.build(GameConfig.Team.GOPNIKS, 2, "", false)
 	gopnik_right.set_held_consumable(GameConfig.ConsumableId.VODKA)
 	gopnik_right.update_animation(1.0, 0.0, true) # Iconic Slav squat!
 
-	# Framed front-facing camera showing both Gopniks + full Khrushchevka facade behind them
+	# Offset camera so the two Gopniks & Khrushchevka porch sit dead-center in the open right viewport!
 	_bg_cam = Camera3D.new()
-	_bg_cam.position = Vector3(0.0, 1.68, 3.35)
-	_bg_cam.rotation_degrees = Vector3(4.5, 0.0, 0.0)
-	_bg_cam.fov = 64.0
+	_bg_cam.position = Vector3(-1.35, 1.66, 3.65)
+	_bg_cam.rotation_degrees = Vector3(4.0, 2.0, 0.0)
+	_bg_cam.fov = 62.0
 	_bg_cam.current = true
 	root.add_child(_bg_cam)
 
@@ -307,7 +328,7 @@ func _bg_box(parent: Node3D, pos: Vector3, sz: Vector3, mat_name: String, uv: Ve
 
 
 # ============================================================================
-# MINECRAFT-STYLE TITLE SCREEN & SUB-SCREENS
+# SOVIET PS2 DOSSIER & CCTV TITLE SCREEN + SUB-SCREENS
 # ============================================================================
 
 func _build_ui_screens() -> void:
@@ -325,146 +346,339 @@ func _build_home_screen() -> Control:
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(layer)
 
-	# TOP-CENTER: Chunky Minecraft-style PRISTUPLENIE Title Logo + Pulsing Splash Text
-	var logo_anchor := Control.new()
-	logo_anchor.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	logo_anchor.offset_left = -340.0
-	logo_anchor.offset_right = 340.0
-	logo_anchor.offset_top = 42.0
-	logo_anchor.offset_bottom = 180.0
-	layer.add_child(logo_anchor)
-
-	# Hard drop-shadow behind title
 	var title_font := GameState.get_title_font()
+	var mono_font := GameState.get_mono_font()
+
+	# ------------------------------------------------------------------------
+	# LEFT SIDEBAR: SOVIET MILITSIYA DOSSIER COMMAND RAIL (Asymmetric PS2 FPS)
+	# ------------------------------------------------------------------------
+	var rail := PanelContainer.new()
+	rail.anchor_left = 0.0
+	rail.anchor_right = 0.0
+	rail.anchor_top = 0.0
+	rail.anchor_bottom = 1.0
+	rail.offset_left = 0.0
+	rail.offset_right = 408.0
+	rail.offset_top = 0.0
+	rail.offset_bottom = 0.0
+
+	var rail_style := StyleBoxFlat.new()
+	rail_style.bg_color = Color(0.05, 0.06, 0.07, 0.88)
+	rail_style.border_color = Color(0.76, 0.18, 0.14, 0.96)
+	rail_style.border_width_right = 4
+	rail_style.content_margin_left = 28.0
+	rail_style.content_margin_right = 24.0
+	rail_style.content_margin_top = 24.0
+	rail_style.content_margin_bottom = 20.0
+	rail.add_theme_stylebox_override("panel", rail_style)
+	layer.add_child(rail)
+
+	var rail_v := VBoxContainer.new()
+	rail_v.add_theme_constant_override("separation", 8)
+	rail.add_child(rail_v)
+
+	# Classified Soviet Case-File Header
+	var stamp_row := HBoxContainer.new()
+	stamp_row.add_theme_constant_override("separation", 8)
+	rail_v.add_child(stamp_row)
+
+	var stamp_tag := Label.new()
+	stamp_tag.text = "FILE № 99-RUS"
+	stamp_tag.add_theme_font_override("font", mono_font)
+	stamp_tag.add_theme_font_size_override("font_size", 11)
+	stamp_tag.modulate = Color(0.92, 0.78, 0.36)
+	stamp_row.add_child(stamp_tag)
+
+	var stamp_sep := Label.new()
+	stamp_sep.text = "//  PS2 EDITION"
+	stamp_sep.add_theme_font_override("font", mono_font)
+	stamp_sep.add_theme_font_size_override("font_size", 11)
+	stamp_sep.modulate = Color(0.62, 0.65, 0.64)
+	stamp_row.add_child(stamp_sep)
+
+	# Bold Soviet Poster Title Block (Left-aligned with hard crimson shadow!)
+	var title_box := Control.new()
+	title_box.custom_minimum_size = Vector2(0.0, 74.0)
+	rail_v.add_child(title_box)
+
 	var title_shadow := Label.new()
 	title_shadow.text = "PRISTUPLENIE"
-	title_shadow.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	title_shadow.offset_left = -316.0
-	title_shadow.offset_right = 324.0
-	title_shadow.offset_top = 6.0
-	title_shadow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_shadow.position = Vector2(4.0, 5.0)
 	title_shadow.add_theme_font_override("font", title_font)
-	title_shadow.add_theme_font_size_override("font_size", 70)
-	title_shadow.modulate = Color(0.06, 0.04, 0.04, 0.94)
-	logo_anchor.add_child(title_shadow)
+	title_shadow.add_theme_font_size_override("font_size", 52)
+	title_shadow.modulate = Color(0.42, 0.08, 0.08, 0.95)
+	title_box.add_child(title_shadow)
 
 	var title_main := Label.new()
 	title_main.text = "PRISTUPLENIE"
-	title_main.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	title_main.offset_left = -320.0
-	title_main.offset_right = 320.0
-	title_main.offset_top = 0.0
-	title_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_main.position = Vector2(0.0, 0.0)
 	title_main.add_theme_font_override("font", title_font)
-	title_main.add_theme_font_size_override("font_size", 70)
-	title_main.modulate = Color(0.96, 0.84, 0.42)
-	logo_anchor.add_child(title_main)
+	title_main.add_theme_font_size_override("font_size", 52)
+	title_main.modulate = Color(0.96, 0.88, 0.62)
+	title_box.add_child(title_main)
+
+	# Bold Crimson Cyrillic Banner Strip
+	var cyr_bar := PanelContainer.new()
+	var cyr_style := StyleBoxFlat.new()
+	cyr_style.bg_color = Color(0.64, 0.13, 0.12, 0.94)
+	cyr_style.content_margin_left = 10.0
+	cyr_style.content_margin_right = 10.0
+	cyr_style.content_margin_top = 4.0
+	cyr_style.content_margin_bottom = 4.0
+	cyr_bar.add_theme_stylebox_override("panel", cyr_style)
+	rail_v.add_child(cyr_bar)
 
 	var sub := Label.new()
-	sub.text = "П Р Е С Т У П Л Е Н И Е"
-	sub.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	sub.offset_left = -240.0
-	sub.offset_right = 240.0
-	sub.offset_top = 80.0
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_override("font", GameState.get_mono_font())
-	sub.add_theme_font_size_override("font_size", 18)
-	sub.modulate = Color(0.88, 0.24, 0.20)
-	logo_anchor.add_child(sub)
+	sub.text = "П Р Е С Т У П Л Е Н И Е   ★   MOSCOW '99"
+	sub.add_theme_font_override("font", mono_font)
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.modulate = Color(0.98, 0.92, 0.72)
+	cyr_bar.add_child(sub)
 
-	# Iconic Minecraft-style tilted pulsing yellow splash text!
-	_splash_lbl = Label.new()
-	_splash_lbl.text = SPLASH_TEXTS[randi() % SPLASH_TEXTS.size()]
-	_splash_lbl.position = Vector2(455.0, 66.0)
-	_splash_lbl.rotation_degrees = -14.0
-	_splash_lbl.pivot_offset = Vector2(90.0, 14.0)
-	_splash_lbl.add_theme_font_override("font", GameState.get_mono_font())
-	_splash_lbl.add_theme_font_size_override("font_size", 17)
-	_splash_lbl.modulate = Color(1.0, 0.94, 0.22)
-	logo_anchor.add_child(_splash_lbl)
+	var spacer_top := Control.new()
+	spacer_top.custom_minimum_size = Vector2(0.0, 10.0)
+	rail_v.add_child(spacer_top)
 
-	# CENTER-MID TO CENTER-BOTTOM: Classic Minecraft Centered Button Stack!
-	var stack := VBoxContainer.new()
-	stack.anchor_left = 0.5
-	stack.anchor_right = 0.5
-	stack.anchor_top = 0.44
-	stack.anchor_bottom = 0.93
-	stack.offset_left = -210.0
-	stack.offset_right = 210.0
-	stack.offset_top = 0.0
-	stack.offset_bottom = 0.0
-	stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	stack.add_theme_constant_override("separation", 10)
-	layer.add_child(stack)
+	# Section 1: OPERATIONS
+	var ops_hdr := Label.new()
+	ops_hdr.text = "[ OPERATIONS ]"
+	ops_hdr.add_theme_font_override("font", mono_font)
+	ops_hdr.add_theme_font_size_override("font_size", 11)
+	ops_hdr.modulate = Color(0.68, 0.70, 0.66)
+	rail_v.add_child(ops_hdr)
 
-	var btn_sp := _make_mc_button("Singleplayer", true)
+	var btn_sp := _make_rail_button("01", "SINGLEPLAYER", "Choose from 8 Soviet maps, FFA or Cops vs Gopniks TDM.", true)
 	btn_sp.pressed.connect(func() -> void: _show_screen(Screen.SINGLEPLAYER))
-	stack.add_child(btn_sp)
+	rail_v.add_child(btn_sp)
 
-	var btn_lan := _make_mc_button("LAN Multiplayer", false)
+	var btn_lan := _make_rail_button("02", "LAN MULTIPLAYER", "Host a local room or join friends across your network.", false)
 	btn_lan.pressed.connect(func() -> void: _show_screen(Screen.LAN))
-	stack.add_child(btn_lan)
+	rail_v.add_child(btn_lan)
 
-	# Half-and-half row 1: Gameplay Settings | Video Settings
-	var row_settings := HBoxContainer.new()
-	row_settings.add_theme_constant_override("separation", 10)
-	stack.add_child(row_settings)
+	var spacer_mid := Control.new()
+	spacer_mid.custom_minimum_size = Vector2(0.0, 8.0)
+	rail_v.add_child(spacer_mid)
 
-	var btn_gameplay := _make_mc_button("Gameplay Settings...", false)
-	btn_gameplay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Section 2: CONFIGURATION
+	var cfg_hdr := Label.new()
+	cfg_hdr.text = "[ SYSTEM & LOADOUT ]"
+	cfg_hdr.add_theme_font_override("font", mono_font)
+	cfg_hdr.add_theme_font_size_override("font_size", 11)
+	cfg_hdr.modulate = Color(0.68, 0.70, 0.66)
+	rail_v.add_child(cfg_hdr)
+
+	var btn_gameplay := _make_rail_button("03", "GAMEPLAY RULES", "Tune spawn timers, starting HP, ammo multiplier & bots.", false)
 	btn_gameplay.pressed.connect(func() -> void: _show_screen(Screen.GAMEPLAY))
-	row_settings.add_child(btn_gameplay)
+	rail_v.add_child(btn_gameplay)
 
-	var btn_video := _make_mc_button("Video Settings...", false)
-	btn_video.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var btn_video := _make_rail_button("04", "VIDEO & CRT FILTER", "Toggle PS2 640x360 dither shader, resolution & display mode.", false)
 	btn_video.pressed.connect(func() -> void: _show_screen(Screen.VIDEO))
-	row_settings.add_child(btn_video)
+	rail_v.add_child(btn_video)
 
-	# Half-and-half row 2: Sound Settings | Controls & Keybinds
-	var row_audio_ctrl := HBoxContainer.new()
-	row_audio_ctrl.add_theme_constant_override("separation", 10)
-	stack.add_child(row_audio_ctrl)
-
-	var btn_sound := _make_mc_button("Sound Settings...", false)
-	btn_sound.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var btn_sound := _make_rail_button("05", "SOUND MIXER", "Balance Master, Soviet synth ambience & weapon FX audio.", false)
 	btn_sound.pressed.connect(func() -> void: _show_screen(Screen.SOUND))
-	row_audio_ctrl.add_child(btn_sound)
+	rail_v.add_child(btn_sound)
 
-	var btn_controls := _make_mc_button("Controls & Keybinds", false)
-	btn_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var btn_controls := _make_rail_button("06", "CONTROLS & ARSENAL", "Rebind keys/mouse controls and inspect weapons & healing.", false)
 	btn_controls.pressed.connect(func() -> void: _show_screen(Screen.CONTROLS))
-	row_audio_ctrl.add_child(btn_controls)
+	rail_v.add_child(btn_controls)
 
-	var btn_quit := _make_mc_button("Quit Game", false)
-	_style_mc_button(btn_quit, Color(0.36, 0.14, 0.14, 0.94), Color(0.52, 0.19, 0.18, 0.98))
+	var rail_fill := Control.new()
+	rail_fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_v.add_child(rail_fill)
+
+	# Live Hover Briefing Readout Box
+	var hint_panel := PanelContainer.new()
+	var hint_style := StyleBoxFlat.new()
+	hint_style.bg_color = Color(0.08, 0.09, 0.10, 0.90)
+	hint_style.border_color = Color(0.45, 0.40, 0.26, 0.90)
+	hint_style.border_width_left = 3
+	hint_style.content_margin_left = 10.0
+	hint_style.content_margin_right = 10.0
+	hint_style.content_margin_top = 8.0
+	hint_style.content_margin_bottom = 8.0
+	hint_panel.add_theme_stylebox_override("panel", hint_style)
+	rail_v.add_child(hint_panel)
+
+	_hover_hint_lbl = Label.new()
+	_hover_hint_lbl.text = "> Select an operation or adjust system settings."
+	_hover_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hover_hint_lbl.add_theme_font_override("font", mono_font)
+	_hover_hint_lbl.add_theme_font_size_override("font_size", 11)
+	_hover_hint_lbl.modulate = Color(0.84, 0.86, 0.78)
+	hint_panel.add_child(_hover_hint_lbl)
+
+	# Quit Button at Bottom of Rail
+	var btn_quit := _make_rail_button("00", "QUIT GAME", "Disconnect from LAN and exit Pristuplenie.", false)
+	_style_rail_button(btn_quit, Color(0.24, 0.09, 0.09, 0.92), Color(0.42, 0.13, 0.13, 0.98), Color(0.76, 0.24, 0.20))
 	btn_quit.pressed.connect(func() -> void:
 		NetworkManager.leave_lan()
 		get_tree().quit()
 	)
-	stack.add_child(btn_quit)
+	rail_v.add_child(btn_quit)
 
-	# Bottom-Left & Bottom-Right Classic Footer
-	var ver_lbl := Label.new()
-	ver_lbl.text = "Pristuplenie — Godot 4 PS2 Edition"
-	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ver_lbl.offset_left = 16.0
-	ver_lbl.offset_top = -32.0
-	ver_lbl.add_theme_font_size_override("font_size", 13)
-	ver_lbl.modulate = Color(0.86, 0.86, 0.82, 0.90)
-	layer.add_child(ver_lbl)
+	# ------------------------------------------------------------------------
+	# RIGHT VIEWPORT OVERLAY: LIVE CCTV FEED & OPERATIVE QUICK-DEPLOY CARD
+	# ------------------------------------------------------------------------
+	# Top-Right CCTV Surveillance Stamp
+	var cctv_box := PanelContainer.new()
+	cctv_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	cctv_box.offset_left = -380.0
+	cctv_box.offset_right = -22.0
+	cctv_box.offset_top = 20.0
+	cctv_box.offset_bottom = 68.0
+	var cctv_style := StyleBoxFlat.new()
+	cctv_style.bg_color = Color(0.04, 0.05, 0.06, 0.72)
+	cctv_style.border_color = Color(0.36, 0.38, 0.36, 0.65)
+	cctv_style.set_border_width_all(1)
+	cctv_style.content_margin_left = 12.0
+	cctv_style.content_margin_right = 12.0
+	cctv_style.content_margin_top = 6.0
+	cctv_style.content_margin_bottom = 6.0
+	cctv_box.add_theme_stylebox_override("panel", cctv_style)
+	layer.add_child(cctv_box)
+
+	var cctv_v := VBoxContainer.new()
+	cctv_v.add_theme_constant_override("separation", 2)
+	cctv_box.add_child(cctv_v)
+
+	var rec_row := HBoxContainer.new()
+	rec_row.add_theme_constant_override("separation", 8)
+	cctv_v.add_child(rec_row)
+
+	_rec_dot_lbl = Label.new()
+	_rec_dot_lbl.text = "● REC"
+	_rec_dot_lbl.add_theme_font_override("font", mono_font)
+	_rec_dot_lbl.add_theme_font_size_override("font_size", 12)
+	_rec_dot_lbl.modulate = Color(0.96, 0.20, 0.18)
+	rec_row.add_child(_rec_dot_lbl)
+
+	var cam_loc := Label.new()
+	cam_loc.text = "KHRUSHCHEVKA COURTYARD // LIVE FEED"
+	cam_loc.add_theme_font_override("font", mono_font)
+	cam_loc.add_theme_font_size_override("font_size", 11)
+	cam_loc.modulate = Color(0.82, 0.84, 0.80)
+	rec_row.add_child(cam_loc)
+
+	_cam_clock_lbl = Label.new()
+	_cam_clock_lbl.text = "1999-10-24  18:42:14  //  CH-04 DVOR"
+	_cam_clock_lbl.add_theme_font_override("font", mono_font)
+	_cam_clock_lbl.add_theme_font_size_override("font_size", 11)
+	_cam_clock_lbl.modulate = Color(0.68, 0.78, 0.68)
+	cctv_v.add_child(_cam_clock_lbl)
+
+	# Bottom-Right Operative Dossier & Quick-Deploy Card
+	var dossier := PanelContainer.new()
+	dossier.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	dossier.offset_left = -380.0
+	dossier.offset_right = -22.0
+	dossier.offset_top = -142.0
+	dossier.offset_bottom = -20.0
+	var dos_style := StyleBoxFlat.new()
+	dos_style.bg_color = Color(0.05, 0.06, 0.07, 0.84)
+	dos_style.border_color = Color(0.84, 0.68, 0.30, 0.90)
+	dos_style.border_width_top = 3
+	dos_style.border_width_left = 1
+	dos_style.border_width_right = 1
+	dos_style.border_width_bottom = 1
+	dos_style.content_margin_left = 14.0
+	dos_style.content_margin_right = 14.0
+	dos_style.content_margin_top = 10.0
+	dos_style.content_margin_bottom = 10.0
+	dossier.add_theme_stylebox_override("panel", dos_style)
+	layer.add_child(dossier)
+
+	var dos_v := VBoxContainer.new()
+	dos_v.add_theme_constant_override("separation", 6)
+	dossier.add_child(dos_v)
+
+	var dos_top := HBoxContainer.new()
+	dos_v.add_child(dos_top)
 
 	_footer_callsign_lbl = Label.new()
-	_footer_callsign_lbl.text = "Callsign: %s" % GameState.player_name
-	_footer_callsign_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_footer_callsign_lbl.offset_left = -260.0
-	_footer_callsign_lbl.offset_right = -16.0
-	_footer_callsign_lbl.offset_top = -32.0
-	_footer_callsign_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_footer_callsign_lbl.text = "CALLSIGN: %s" % GameState.player_name.to_upper()
+	_footer_callsign_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer_callsign_lbl.add_theme_font_override("font", mono_font)
 	_footer_callsign_lbl.add_theme_font_size_override("font_size", 13)
-	_footer_callsign_lbl.modulate = Color(0.95, 0.84, 0.44, 0.92)
-	layer.add_child(_footer_callsign_lbl)
+	_footer_callsign_lbl.modulate = Color(0.96, 0.84, 0.42)
+	dos_top.add_child(_footer_callsign_lbl)
+
+	var quick_btn := Button.new()
+	quick_btn.text = "QUICK DEPLOY ›"
+	quick_btn.custom_minimum_size = Vector2(128.0, 28.0)
+	quick_btn.add_theme_font_override("font", mono_font)
+	quick_btn.add_theme_font_size_override("font_size", 12)
+	_style_mc_button(quick_btn, Color(0.62, 0.15, 0.13, 0.96), Color(0.78, 0.21, 0.17, 0.98), Color(0.96, 0.82, 0.36))
+	quick_btn.pressed.connect(func() -> void:
+		NetworkManager.leave_lan()
+		get_tree().change_scene_to_file("res://scenes/match.tscn")
+	)
+	dos_top.add_child(quick_btn)
+
+	_quick_op_lbl = Label.new()
+	_quick_op_lbl.add_theme_font_override("font", mono_font)
+	_quick_op_lbl.add_theme_font_size_override("font_size", 11)
+	_quick_op_lbl.modulate = Color(0.84, 0.86, 0.82)
+	dos_v.add_child(_quick_op_lbl)
+
+	_dispatch_lbl = Label.new()
+	_dispatch_lbl.text = DISPATCH_LINES[0]
+	_dispatch_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dispatch_lbl.add_theme_font_override("font", mono_font)
+	_dispatch_lbl.add_theme_font_size_override("font_size", 10)
+	_dispatch_lbl.modulate = Color(0.68, 0.74, 0.64)
+	dos_v.add_child(_dispatch_lbl)
 
 	return layer
+
+
+func _make_rail_button(num_tag: String, label_text: String, hint_text: String, is_primary: bool) -> Button:
+	var btn := Button.new()
+	btn.text = "  %s  //  %s" % [num_tag, label_text]
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.custom_minimum_size = Vector2(0.0, 44.0 if is_primary else 38.0)
+	btn.add_theme_font_override("font", GameState.get_mono_font())
+	btn.add_theme_font_size_override("font_size", 15 if is_primary else 13)
+	if is_primary:
+		_style_rail_button(btn, Color(0.56, 0.14, 0.12, 0.95), Color(0.74, 0.20, 0.16, 0.98), Color(0.96, 0.82, 0.36))
+	else:
+		_style_rail_button(btn, Color(0.11, 0.13, 0.15, 0.90), Color(0.19, 0.22, 0.25, 0.96), Color(0.78, 0.22, 0.18))
+	btn.mouse_entered.connect(func() -> void:
+		if _hover_hint_lbl != null:
+			_hover_hint_lbl.text = "> %s" % hint_text
+	)
+	btn.focus_entered.connect(func() -> void:
+		if _hover_hint_lbl != null:
+			_hover_hint_lbl.text = "> %s" % hint_text
+	)
+	return btn
+
+
+func _style_rail_button(btn: Button, normal_col: Color, hover_col: Color, accent_col: Color) -> void:
+	var n := StyleBoxFlat.new()
+	n.bg_color = normal_col
+	n.border_color = accent_col
+	n.border_width_left = 4
+	n.border_width_top = 1
+	n.border_width_right = 1
+	n.border_width_bottom = 1
+	n.content_margin_left = 8.0
+	n.content_margin_right = 10.0
+	n.content_margin_top = 6.0
+	n.content_margin_bottom = 6.0
+
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = hover_col
+	h.border_color = Color(0.98, 0.86, 0.40)
+	h.border_width_left = 7
+
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = normal_col.darkened(0.25)
+	p.border_width_left = 7
+
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", p)
 
 
 # ============================================================================
@@ -1220,7 +1434,7 @@ func _build_subscreen_shell(title_text: String, width: float, height: float) -> 
 	root.visible = false
 	add_child(root)
 
-	var card := _make_card(Color(0.07, 0.08, 0.09, 0.94), Color(0.62, 0.52, 0.32))
+	var card := _make_card(Color(0.06, 0.07, 0.08, 0.95), Color(0.74, 0.20, 0.16))
 	card.set_anchors_preset(Control.PRESET_CENTER)
 	card.offset_left = -width * 0.5
 	card.offset_right = width * 0.5
@@ -1232,15 +1446,25 @@ func _build_subscreen_shell(title_text: String, width: float, height: float) -> 
 	outer.add_theme_constant_override("separation", 12)
 	card.add_child(outer)
 
+	var hdr_bar := PanelContainer.new()
+	var hdr_style := StyleBoxFlat.new()
+	hdr_style.bg_color = Color(0.50, 0.12, 0.11, 0.92)
+	hdr_style.border_color = Color(0.92, 0.78, 0.34)
+	hdr_style.border_width_left = 5
+	hdr_style.content_margin_left = 14.0
+	hdr_style.content_margin_right = 14.0
+	hdr_style.content_margin_top = 7.0
+	hdr_style.content_margin_bottom = 7.0
+	hdr_bar.add_theme_stylebox_override("panel", hdr_style)
+	outer.add_child(hdr_bar)
+
 	var hdr := Label.new()
 	hdr.text = title_text
-	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hdr.add_theme_font_override("font", GameState.get_title_font())
-	hdr.add_theme_font_size_override("font_size", 24)
-	hdr.modulate = Color(0.96, 0.82, 0.36)
-	outer.add_child(hdr)
-
-	outer.add_child(HSeparator.new())
+	hdr.add_theme_font_size_override("font_size", 22)
+	hdr.modulate = Color(0.98, 0.90, 0.64)
+	hdr_bar.add_child(hdr)
 
 	var body := VBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1248,11 +1472,11 @@ func _build_subscreen_shell(title_text: String, width: float, height: float) -> 
 	outer.add_child(body)
 
 	var back_row := HBoxContainer.new()
-	back_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	back_row.alignment = BoxContainer.ALIGNMENT_BEGIN
 	outer.add_child(back_row)
 
-	var btn_back := _make_mc_button("< BACK TO TITLE", false)
-	btn_back.custom_minimum_size = Vector2(220.0, 38.0)
+	var btn_back := _make_mc_button("‹ RETURN TO DOSSIER", false)
+	btn_back.custom_minimum_size = Vector2(230.0, 38.0)
 	btn_back.pressed.connect(func() -> void: _show_screen(Screen.HOME))
 	back_row.add_child(btn_back)
 
@@ -1265,10 +1489,18 @@ func _show_screen(scr: Screen) -> void:
 	for k_v: Variant in _screens.keys():
 		var k: Screen = int(k_v) as Screen
 		(_screens[k] as Control).visible = (k == scr)
-	# Keep Home screen light so the two Gopniks & Khrushchevka shine; darken sub-menus for crisp readability
-	_scrim.color = Color(0.03, 0.04, 0.05, 0.24 if scr == Screen.HOME else 0.64)
+	# Keep Home screen crisp so the Khrushchevka CCTV feed pops; darken sub-menus for readability
+	_scrim.color = Color(0.03, 0.04, 0.05, 0.16 if scr == Screen.HOME else 0.68)
+	_update_home_dossier()
+
+
+func _update_home_dossier() -> void:
 	if _footer_callsign_lbl != null:
-		_footer_callsign_lbl.text = "Callsign: %s" % GameState.player_name
+		_footer_callsign_lbl.text = "CALLSIGN: %s" % GameState.player_name.to_upper()
+	if _quick_op_lbl != null:
+		var map_info := GameState.get_map_info(GameState.selected_map_id)
+		var mode_str := "FFA" if GameState.selected_mode == GameConfig.GameMode.FREE_FOR_ALL else "TDM"
+		_quick_op_lbl.text = "NEXT OP: %s  //  %s" % [str(map_info["name"]).to_upper(), mode_str]
 
 
 func _on_callsign_edited(new_text: String) -> void:
@@ -1278,8 +1510,7 @@ func _on_callsign_edited(new_text: String) -> void:
 		_sp_name_input.text = new_text
 	if _lan_name_input != null and _lan_name_input.text != new_text:
 		_lan_name_input.text = new_text
-	if _footer_callsign_lbl != null:
-		_footer_callsign_lbl.text = "Callsign: %s" % GameState.player_name
+	_update_home_dossier()
 
 
 func _sync_singleplayer_ui() -> void:
@@ -1307,6 +1538,7 @@ func _sync_singleplayer_ui() -> void:
 		GameState.weapon_respawn_time,
 		GameState.consumable_respawn_time,
 	]
+	_update_home_dossier()
 
 
 func _add_setting_slider(parent: GridContainer, key: String, title: String, min_v: float, max_v: float, step_v: float, initial: float, fmt: String, on_change: Callable) -> void:
@@ -1483,10 +1715,10 @@ func _style_mc_button(btn: Button, normal_col: Color, hover_col: Color, border_c
 	var n := StyleBoxFlat.new()
 	n.bg_color = normal_col
 	n.border_color = border_col
-	n.border_width_left = 2
-	n.border_width_top = 2
-	n.border_width_right = 3
-	n.border_width_bottom = 4
+	n.border_width_left = 4
+	n.border_width_top = 1
+	n.border_width_right = 1
+	n.border_width_bottom = 1
 	n.content_margin_left = 10.0
 	n.content_margin_right = 10.0
 	n.content_margin_top = 6.0
@@ -1495,6 +1727,7 @@ func _style_mc_button(btn: Button, normal_col: Color, hover_col: Color, border_c
 	var h := n.duplicate() as StyleBoxFlat
 	h.bg_color = hover_col
 	h.border_color = Color(0.98, 0.86, 0.40)
+	h.border_width_left = 6
 
 	var p := n.duplicate() as StyleBoxFlat
 	p.bg_color = normal_col.darkened(0.25)
@@ -1509,7 +1742,10 @@ func _make_card(bg_col: Color, border_col: Color) -> PanelContainer:
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg_col
 	style.border_color = border_col
-	style.set_border_width_all(2)
+	style.border_width_left = 1
+	style.border_width_top = 3
+	style.border_width_right = 1
+	style.border_width_bottom = 1
 	style.content_margin_left = 20.0
 	style.content_margin_right = 20.0
 	style.content_margin_top = 16.0
