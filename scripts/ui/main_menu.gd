@@ -57,6 +57,7 @@ var _mode_option: OptionButton
 var _team_row: HBoxContainer
 var _team_option: OptionButton
 var _sp_bot_diff_option: OptionButton
+var _sp_bot_count_spin: SpinBox
 var _mode_desc: Label
 var _map_buttons: Dictionary = {}
 var _map_detail_title: Label
@@ -74,6 +75,7 @@ var _lan_roster_box: VBoxContainer
 var _btn_launch_lan: Button
 var _btn_leave_lan: Button
 var _lan_team_option: OptionButton
+var _lan_bot_count_spin: SpinBox
 
 # Gameplay Settings widgets
 var _gameplay_controls: Dictionary = {}
@@ -771,6 +773,42 @@ func _build_singleplayer_screen() -> Control:
 	)
 	diff_row.add_child(_sp_bot_diff_option)
 
+	var bots_row := HBoxContainer.new()
+	bots_row.add_theme_constant_override("separation", 6)
+	lv.add_child(bots_row)
+	var bots_lbl := Label.new()
+	bots_lbl.text = "Bots:"
+	bots_lbl.custom_minimum_size = Vector2(82.0, 0.0)
+	bots_row.add_child(bots_lbl)
+
+	var btn_bots_dec := Button.new()
+	btn_bots_dec.text = "-"
+	btn_bots_dec.custom_minimum_size = Vector2(32.0, 30.0)
+	btn_bots_dec.pressed.connect(func() -> void:
+		_set_bot_count(GameState.bot_count - 1)
+	)
+	bots_row.add_child(btn_bots_dec)
+
+	_sp_bot_count_spin = SpinBox.new()
+	_sp_bot_count_spin.min_value = GameConfig.MIN_BOT_COUNT
+	_sp_bot_count_spin.max_value = GameConfig.MAX_BOT_COUNT
+	_sp_bot_count_spin.step = 1
+	_sp_bot_count_spin.value = GameState.bot_count
+	_sp_bot_count_spin.suffix = " bots"
+	_sp_bot_count_spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sp_bot_count_spin.value_changed.connect(func(v: float) -> void:
+		_set_bot_count(int(v))
+	)
+	bots_row.add_child(_sp_bot_count_spin)
+
+	var btn_bots_inc := Button.new()
+	btn_bots_inc.text = "+"
+	btn_bots_inc.custom_minimum_size = Vector2(32.0, 30.0)
+	btn_bots_inc.pressed.connect(func() -> void:
+		_set_bot_count(GameState.bot_count + 1)
+	)
+	bots_row.add_child(btn_bots_inc)
+
 	lv.add_child(HSeparator.new())
 
 	_settings_summary_lbl = Label.new()
@@ -969,12 +1007,29 @@ func _build_lan_screen() -> Control:
 	rv.add_child(HSeparator.new())
 
 	var lob_row := HBoxContainer.new()
+	lob_row.add_theme_constant_override("separation", 8)
 	rv.add_child(lob_row)
 	var lob_hdr := Label.new()
 	lob_hdr.text = "ACTIVE LOBBY ROSTER"
 	lob_hdr.modulate = Color(0.96, 0.82, 0.38)
 	lob_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lob_row.add_child(lob_hdr)
+
+	var lan_bots_lbl := Label.new()
+	lan_bots_lbl.text = "Bots:"
+	lan_bots_lbl.add_theme_font_size_override("font_size", 12)
+	lob_row.add_child(lan_bots_lbl)
+
+	_lan_bot_count_spin = SpinBox.new()
+	_lan_bot_count_spin.min_value = GameConfig.MIN_BOT_COUNT
+	_lan_bot_count_spin.max_value = GameConfig.MAX_BOT_COUNT
+	_lan_bot_count_spin.step = 1
+	_lan_bot_count_spin.value = GameState.bot_count
+	_lan_bot_count_spin.custom_minimum_size = Vector2(78.0, 0.0)
+	_lan_bot_count_spin.value_changed.connect(func(v: float) -> void:
+		_set_bot_count(int(v))
+	)
+	lob_row.add_child(_lan_bot_count_spin)
 
 	_lan_team_option = OptionButton.new()
 	_lan_team_option.add_item("Team: Gopniks", GameConfig.Team.GOPNIKS)
@@ -1069,7 +1124,10 @@ func _build_gameplay_settings_screen() -> Control:
 		GameState.starting_health = v
 		_on_gameplay_setting_changed()
 	)
-	_add_setting_slider(grid, "max_players", "Total Players (Humans + Bots)", 2.0, 8.0, 1.0, float(GameState.max_players), "%.0f", func(v: float) -> void:
+	_add_setting_slider(grid, "bot_count", "AI Bot Amount", float(GameConfig.MIN_BOT_COUNT), float(GameConfig.MAX_BOT_COUNT), 1.0, float(GameState.bot_count), "%.0f", func(v: float) -> void:
+		_set_bot_count(int(v))
+	)
+	_add_setting_slider(grid, "max_players", "Max LAN Human Players", 2.0, 8.0, 1.0, float(GameState.max_players), "%.0f", func(v: float) -> void:
 		GameState.max_players = int(v)
 		_on_gameplay_setting_changed()
 	)
@@ -1542,7 +1600,28 @@ func _update_home_dossier() -> void:
 		var map_info := GameState.get_map_info(GameState.selected_map_id)
 		var mode_str := "FFA" if GameState.selected_mode == GameConfig.GameMode.FREE_FOR_ALL else "TDM"
 		var ai_str := GameConfig.bot_difficulty_display_name(GameState.bot_difficulty)
-		_quick_op_lbl.text = "NEXT OP: %s // %s // AI: %s" % [str(map_info["name"]).to_upper(), mode_str, ai_str]
+		_quick_op_lbl.text = "NEXT OP: %s // %s // %d BOTS (%s)" % [str(map_info["name"]).to_upper(), mode_str, GameState.bot_count, ai_str]
+
+
+func _set_bot_count(new_count: int) -> void:
+	var clamped := clampi(new_count, GameConfig.MIN_BOT_COUNT, GameConfig.MAX_BOT_COUNT)
+	if GameState.bot_count == clamped:
+		# Still keep widgets synced in case user typed out-of-range
+		if _sp_bot_count_spin != null and int(_sp_bot_count_spin.value) != clamped:
+			_sp_bot_count_spin.set_value_no_signal(float(clamped))
+		if _lan_bot_count_spin != null and int(_lan_bot_count_spin.value) != clamped:
+			_lan_bot_count_spin.set_value_no_signal(float(clamped))
+		return
+	GameState.bot_count = clamped
+	if _sp_bot_count_spin != null:
+		_sp_bot_count_spin.set_value_no_signal(float(clamped))
+	if _lan_bot_count_spin != null:
+		_lan_bot_count_spin.set_value_no_signal(float(clamped))
+	if _gameplay_controls.has("bot_count"):
+		var s: HSlider = _gameplay_controls["bot_count"] as HSlider
+		if int(s.value) != clamped:
+			s.value = float(clamped)
+	_on_gameplay_setting_changed()
 
 
 func _on_callsign_edited(new_text: String) -> void:
@@ -1573,14 +1652,18 @@ func _sync_singleplayer_ui() -> void:
 	var map_info := GameState.get_map_info(GameState.selected_map_id)
 	_map_detail_title.text = "%s  [%s]" % [map_info["name"], map_info["size_tag"]]
 	_map_detail_desc.text = map_info["subtitle"]
-	_settings_summary_lbl.text = "Rules: %d Players | AI: %s | %d HP | Pickups %.0f%% | Wpn %.0fs | Med %.0fs" % [
-		GameState.max_players,
+	_settings_summary_lbl.text = "Rules: %d Bots (%s) | %d HP | Pickups %.0f%% | Wpn %.0fs | Med %.0fs" % [
+		GameState.bot_count,
 		GameConfig.bot_difficulty_display_name(GameState.bot_difficulty),
 		int(GameState.starting_health),
 		GameState.pickup_spawn_density * 100.0,
 		GameState.weapon_respawn_time,
 		GameState.consumable_respawn_time,
 	]
+	if _sp_bot_count_spin != null:
+		_sp_bot_count_spin.set_value_no_signal(float(GameState.bot_count))
+	if _lan_bot_count_spin != null:
+		_lan_bot_count_spin.set_value_no_signal(float(GameState.bot_count))
 	if _sp_bot_diff_option != null:
 		_sp_bot_diff_option.selected = int(GameState.bot_difficulty)
 	if _gameplay_controls.has("bot_difficulty"):
@@ -1633,6 +1716,7 @@ func _on_reset_gameplay_settings() -> void:
 	(_gameplay_controls["pickup_density"] as HSlider).value = GameState.pickup_spawn_density * 100.0
 	(_gameplay_controls["ammo_mult"] as HSlider).value = GameState.ammo_multiplier
 	(_gameplay_controls["start_hp"] as HSlider).value = GameState.starting_health
+	(_gameplay_controls["bot_count"] as HSlider).value = float(GameState.bot_count)
 	(_gameplay_controls["max_players"] as HSlider).value = float(GameState.max_players)
 	(_gameplay_controls["ffa_dur"] as HSlider).value = GameState.ffa_match_duration
 	(_gameplay_controls["ffa_respawn"] as HSlider).value = GameState.ffa_respawn_time
@@ -1675,6 +1759,10 @@ func _refresh_lan_ui() -> void:
 		return
 	for child: Node in _lan_roster_box.get_children():
 		child.queue_free()
+
+	if _lan_bot_count_spin != null:
+		_lan_bot_count_spin.set_value_no_signal(float(GameState.bot_count))
+		_lan_bot_count_spin.editable = NetworkManager.is_host() and GameState.fill_empty_slots_with_bots
 
 	if not NetworkManager.is_online():
 		var empty_lbl := Label.new()

@@ -180,9 +180,12 @@ func _spawn_lobby_combatants() -> void:
 		_peer_to_combatant[pid] = c
 		slot_id += 1
 
-	# 2. Fill remaining slots up to GameState.max_players with AI Bots (if enabled)
+	# 2. Spawn configured number of AI Bots (default 7 -> 8 total in solo; customizable 0..23)
 	# In FFA, alternate Gopnik & Cop models for visual variety while keeping pure FFA rules!
-	var target_total := GameState.max_players if (not NetworkManager.is_online() or GameState.fill_empty_slots_with_bots) else human_entries.size()
+	var bot_target := clampi(GameState.bot_count, GameConfig.MIN_BOT_COUNT, GameConfig.MAX_BOT_COUNT)
+	if NetworkManager.is_online() and not GameState.fill_empty_slots_with_bots:
+		bot_target = 0
+	var target_total := human_entries.size() + bot_target
 	var half_team := maxi(1, int(ceilf(float(target_total) * 0.5)))
 
 	while slot_id < target_total:
@@ -192,12 +195,18 @@ func _spawn_lobby_combatants() -> void:
 		var pick_gopnik: bool = (gopnik_count <= cop_count) if mode == GameConfig.GameMode.FREE_FOR_ALL else (gopnik_count < half_team)
 		if pick_gopnik:
 			bot_team = GameConfig.Team.GOPNIKS
-			bot_name = GameConfig.GOPNIK_NAMES[gopnik_count % GameConfig.GOPNIK_NAMES.size()]
+			var g_base: String = GameConfig.GOPNIK_NAMES[gopnik_count % GameConfig.GOPNIK_NAMES.size()]
+			@warning_ignore("integer_division")
+			var g_cycle := gopnik_count / GameConfig.GOPNIK_NAMES.size()
+			bot_name = g_base if g_cycle == 0 else "%s #%d" % [g_base, g_cycle + 1]
 			bot_variant = gopnik_count
 			gopnik_count += 1
 		else:
 			bot_team = GameConfig.Team.COPS
-			bot_name = GameConfig.COP_NAMES[cop_count % GameConfig.COP_NAMES.size()]
+			var c_base: String = GameConfig.COP_NAMES[cop_count % GameConfig.COP_NAMES.size()]
+			@warning_ignore("integer_division")
+			var c_cycle := cop_count / GameConfig.COP_NAMES.size()
+			bot_name = c_base if c_cycle == 0 else "%s #%d" % [c_base, c_cycle + 1]
 			bot_variant = cop_count
 			cop_count += 1
 

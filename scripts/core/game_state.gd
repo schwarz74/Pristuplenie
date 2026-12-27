@@ -29,6 +29,7 @@ var consumable_respawn_time: float = GameConfig.CONSUMABLE_RESPAWN_BASE
 var pickup_spawn_density: float = GameConfig.PICKUP_SPAWN_DENSITY
 var ammo_multiplier: float = GameConfig.AMMO_MULTIPLIER
 var max_players: int = GameConfig.MAX_PLAYERS
+var bot_count: int = GameConfig.DEFAULT_BOT_COUNT
 var starting_health: float = GameConfig.MAX_HEALTH
 var ffa_match_duration: float = GameConfig.FFA_MATCH_DURATION
 var ffa_respawn_time: float = GameConfig.FFA_RESPAWN_TIME
@@ -159,6 +160,7 @@ func reset_gameplay_defaults() -> void:
 	pickup_spawn_density = GameConfig.PICKUP_SPAWN_DENSITY
 	ammo_multiplier = GameConfig.AMMO_MULTIPLIER
 	max_players = GameConfig.MAX_PLAYERS
+	bot_count = GameConfig.DEFAULT_BOT_COUNT
 	starting_health = GameConfig.MAX_HEALTH
 	ffa_match_duration = GameConfig.FFA_MATCH_DURATION
 	ffa_respawn_time = GameConfig.FFA_RESPAWN_TIME
@@ -177,6 +179,7 @@ func serialize_match_settings() -> Dictionary:
 		"pickup_spawn_density": pickup_spawn_density,
 		"ammo_multiplier": ammo_multiplier,
 		"max_players": max_players,
+		"bot_count": bot_count,
 		"starting_health": starting_health,
 		"ffa_match_duration": ffa_match_duration,
 		"ffa_respawn_time": ffa_respawn_time,
@@ -195,6 +198,7 @@ func apply_match_settings(data: Dictionary) -> void:
 	pickup_spawn_density = float(data.get("pickup_spawn_density", GameConfig.PICKUP_SPAWN_DENSITY))
 	ammo_multiplier = float(data.get("ammo_multiplier", GameConfig.AMMO_MULTIPLIER))
 	max_players = int(data.get("max_players", GameConfig.MAX_PLAYERS))
+	bot_count = clampi(int(data.get("bot_count", GameConfig.DEFAULT_BOT_COUNT)), GameConfig.MIN_BOT_COUNT, GameConfig.MAX_BOT_COUNT)
 	starting_health = float(data.get("starting_health", GameConfig.MAX_HEALTH))
 	ffa_match_duration = float(data.get("ffa_match_duration", GameConfig.FFA_MATCH_DURATION))
 	ffa_respawn_time = float(data.get("ffa_respawn_time", GameConfig.FFA_RESPAWN_TIME))

@@ -47,6 +47,9 @@ const LAN_MAGIC_HEADER: String = "PRISTUPLENIE_LAN_V1"
 
 # Default match & player tuning (overridable via Main Menu -> Gameplay Settings)
 const MAX_PLAYERS: int = 8
+const DEFAULT_BOT_COUNT: int = MAX_PLAYERS - 1 # 7 bots + 1 local player = 8 default
+const MIN_BOT_COUNT: int = 0
+const MAX_BOT_COUNT: int = 23
 const MAX_HEALTH: float = 100.0
 const FFA_RESPAWN_TIME: float = 10.0
 const FFA_MATCH_DURATION: float = 180.0   # 3 minutes
@@ -109,6 +112,14 @@ const GOPNIK_NAMES: Array[String] = [
 	"Pasha_Zhiguli",
 	"Tolyan_Breeki",
 	"Zheka_Track",
+	"Misha_Lada",
+	"Kostya_Podyezd",
+	"Leha_Kvass",
+	"Gena_Khrushch",
+	"Borya_Balisong",
+	"Vitya_Kiosk",
+	"Roma_Garazh",
+	"Artyom_Dvor",
 ]
 
 const COP_NAMES: Array[String] = [
@@ -120,6 +131,14 @@ const COP_NAMES: Array[String] = [
 	"Ofc. Lebedev",
 	"Lt. Kozlov",
 	"Sgt. Smirnov",
+	"Ofc. Kuznetsov",
+	"Sgt. Popov",
+	"Lt. Novikov",
+	"Cpt. Fedorov",
+	"Ofc. Pavlov",
+	"Sgt. Stepanov",
+	"Lt. Nikolaev",
+	"Ofc. Egorov",
 ]
 
 static func team_display_name(team: Team) -> String:

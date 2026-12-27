@@ -612,8 +612,14 @@ func _build_hud_layout() -> void:
 	_scoreboard_title.modulate = Color(1.0, 0.82, 0.34)
 	sb_vbox.add_child(_scoreboard_title)
 
+	var sb_scroll := ScrollContainer.new()
+	sb_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sb_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sb_vbox.add_child(sb_scroll)
+
 	_scoreboard_rows = VBoxContainer.new()
-	sb_vbox.add_child(_scoreboard_rows)
+	_scoreboard_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sb_scroll.add_child(_scoreboard_rows)
 
 	_match_over_buttons = HBoxContainer.new()
 	_match_over_buttons.alignment = BoxContainer.ALIGNMENT_CENTER

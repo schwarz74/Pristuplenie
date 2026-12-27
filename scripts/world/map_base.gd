@@ -58,7 +58,18 @@ func get_spawn_transform(team: GameConfig.Team, slot_index: int) -> Transform3D:
 		list = cop_spawns
 	if list.is_empty():
 		return Transform3D(Basis.IDENTITY, Vector3(0.0, 0.2, 0.0))
-	return list[slot_index % list.size()]
+	var base_sp := list[slot_index % list.size()]
+	@warning_ignore("integer_division")
+	var wrap_ring := slot_index / list.size()
+	if wrap_ring <= 0:
+		return base_sp
+	# When high bot counts wrap past unique spawn count, spread slightly into clear floor space
+	var ang := float(slot_index) * 2.3999632 # golden angle for even spread
+	var radius := 1.05 + float(wrap_ring - 1) * 0.65
+	var cand_origin := base_sp.origin + Vector3(cos(ang) * radius, 0.0, sin(ang) * radius)
+	if _is_walk_segment_clear(base_sp.origin, cand_origin):
+		return Transform3D(base_sp.basis, cand_origin)
+	return base_sp
 
 
 func get_safest_ffa_spawn(combatants: Array[Combatant]) -> Transform3D:
