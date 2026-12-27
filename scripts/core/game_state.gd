@@ -65,6 +65,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 
 const PICKUP_WEAPON_POOL: Array[GameConfig.WeaponId] = [
 	GameConfig.WeaponId.M9_BERETTA,
+	GameConfig.WeaponId.MP38,
 	GameConfig.WeaponId.AK47,
 	GameConfig.WeaponId.SAWED_OFF,
 	GameConfig.WeaponId.MOSIN,
@@ -481,6 +482,31 @@ func _register_weapons() -> void:
 	m9.tracer_color = Color(1.0, 0.92, 0.62)
 	m9.bot_preferred_range = 18.0
 	weapons[m9.id] = m9
+
+	var mp38 := WeaponData.new()
+	mp38.id = GameConfig.WeaponId.MP38
+	mp38.display_name = "MP-38"
+	mp38.short_name = "MP-38"
+	mp38.is_melee = false
+	mp38.is_automatic = true
+	mp38.damage = 22.0
+	mp38.headshot_multiplier = 1.75
+	mp38.pellets = 1
+	mp38.spread_deg = 1.05
+	mp38.max_range = 92.0
+	mp38.fire_interval = 0.145
+	mp38.reload_time = 1.85
+	mp38.recoil_pitch = 0.50
+	mp38.recoil_kick = 0.040
+	mp38.mag_size = 32
+	mp38.pickup_total_ammo = 40
+	mp38.max_total_ammo = 128
+	mp38.zoom_fov = 58.0
+	mp38.sound_key = "mp38_shot"
+	mp38.pickup_color = Color(0.48, 0.78, 0.72)
+	mp38.tracer_color = Color(1.0, 0.90, 0.56)
+	mp38.bot_preferred_range = 20.0
+	weapons[mp38.id] = mp38
 
 	var ak := WeaponData.new()
 	ak.id = GameConfig.WeaponId.AK47

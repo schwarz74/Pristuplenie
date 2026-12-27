@@ -738,7 +738,8 @@ func set_held_weapon(weapon_id: GameConfig.WeaponId) -> void:
 	_held_mesh.scale = Vector3(1.12, 1.12, 1.12)
 	_hand_mount.add_child(_held_mesh)
 	_is_two_handed = (
-		weapon_id == GameConfig.WeaponId.AK47
+		weapon_id == GameConfig.WeaponId.MP38
+		or weapon_id == GameConfig.WeaponId.AK47
 		or weapon_id == GameConfig.WeaponId.SAWED_OFF
 		or weapon_id == GameConfig.WeaponId.MOSIN
 	)

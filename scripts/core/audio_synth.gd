@@ -41,6 +41,8 @@ func get_reload_sound_key(weapon_id: GameConfig.WeaponId) -> String:
 	match weapon_id:
 		GameConfig.WeaponId.M9_BERETTA:
 			return "reload_pistol"
+		GameConfig.WeaponId.MP38:
+			return "reload_mp38"
 		GameConfig.WeaponId.AK47:
 			return "reload_ak47"
 		GameConfig.WeaponId.SAWED_OFF:
@@ -116,6 +118,7 @@ func play_3d(sound_key: String, world_pos: Vector3, volume_db: float = 0.0, max_
 
 func _build_core_sounds() -> void:
 	_streams["m9_shot"] = _synth_gunshot(0.18, 220.0, 0.72, 16.0)
+	_streams["mp38_shot"] = _synth_mp38_shot()
 	_streams["ak47_shot"] = _synth_gunshot(0.24, 145.0, 0.90, 11.0)
 	_streams["shotgun_shot"] = _synth_gunshot(0.36, 85.0, 1.0, 7.0)
 	_streams["mosin_shot"] = _synth_gunshot(0.42, 110.0, 1.0, 6.0)
@@ -149,6 +152,7 @@ func _build_core_sounds() -> void:
 	_streams["mosin_bolt"] = _synth_mosin_bolt_cycle()
 	_streams["reload_pistol"] = _synth_reload_pistol()
 	_streams["reload"] = _streams["reload_pistol"]
+	_streams["reload_mp38"] = _synth_reload_mp38()
 	_streams["reload_ak47"] = _synth_reload_ak47()
 	_streams["reload_shotgun"] = _synth_reload_shotgun()
 	_streams["reload_mosin"] = _synth_reload_mosin()
@@ -560,6 +564,48 @@ func _synth_reload_pistol() -> AudioStreamWAV:
 	_stamp_clack(buf, 0.72, 0.08, 620.0, 0.82, 0.42, rng)
 	_stamp_slide_scrape(buf, 0.96, 0.10, 1400.0, 2200.0, 0.58, rng)
 	_stamp_clack(buf, 1.08, 0.09, 1180.0, 0.85, 0.40, rng)
+	return _create_wav(buf, MIX_RATE)
+
+
+func _synth_mp38_shot() -> AudioStreamWAV:
+	## Iconic slow-cycling open-bolt 9mm MP-38 chug: damped tubular bolt thump + crisp 9mm snap.
+	var dur := 0.21
+	var count := int(dur * MIX_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1938
+	var lp := 0.0
+	for i in range(count):
+		var t := float(i) / float(MIX_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+		lp += 0.36 * (n - lp)
+		var env := exp(-t * 15.5)
+		var punch := sin(TAU * (175.0 * exp(-t * 9.5)) * t) * 0.58
+		var snap := (n * 0.45 + lp * 0.55) * 0.70
+		# Subtle metallic open-bolt spring return thud ~45ms after ignition
+		var bolt := 0.0
+		if t > 0.038:
+			var bt := t - 0.038
+			bolt = sin(TAU * 420.0 * bt) * exp(-bt * 42.0) * 0.20
+		buf[i] = clampf(((snap + punch) * env + bolt) * 0.84, -1.0, 1.0)
+	return _create_wav(buf, MIX_RATE)
+
+
+func _synth_reload_mp38() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(int(1.78 * MIX_RATE))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1939
+	# Mag catch button click + straight stick mag pull out
+	_stamp_clack(buf, 0.10, 0.05, 1520.0, 0.62, 0.36, rng)
+	_stamp_slide_scrape(buf, 0.20, 0.18, 1620.0, 820.0, 0.48, rng)
+	# Insert fresh 32-round stick mag upward into vertical magwell + lock click
+	_stamp_slide_scrape(buf, 0.86, 0.16, 860.0, 1680.0, 0.52, rng)
+	_stamp_clack(buf, 1.04, 0.09, 680.0, 0.86, 0.40, rng)
+	# Pull left-side bolt cocking handle back against telescoping recoil spring
+	_stamp_slide_scrape(buf, 1.32, 0.16, 1180.0, 2050.0, 0.60, rng)
+	_stamp_clack(buf, 1.50, 0.10, 920.0, 0.88, 0.38, rng)
 	return _create_wav(buf, MIX_RATE)
 
 

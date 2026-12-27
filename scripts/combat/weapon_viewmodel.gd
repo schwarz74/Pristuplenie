@@ -122,6 +122,8 @@ func _get_ads_pos() -> Vector3:
 	match _current_weapon_id:
 		GameConfig.WeaponId.M9_BERETTA:
 			return Vector3(0.0, -0.095, -0.34)
+		GameConfig.WeaponId.MP38:
+			return Vector3(0.0, -0.108, -0.35)
 		GameConfig.WeaponId.AK47:
 			return Vector3(0.0, -0.115, -0.36)
 		GameConfig.WeaponId.SAWED_OFF:
@@ -156,6 +158,9 @@ func trigger_fire(weapon_data: WeaponData) -> void:
 		GameConfig.WeaponId.M9_BERETTA:
 			_slide_kick = 1.0
 			_spawn_shell_casing(Vector3(0.03, 0.06, -0.06), false)
+		GameConfig.WeaponId.MP38:
+			_slide_kick = 1.0
+			_spawn_shell_casing(Vector3(0.035, 0.06, -0.05), false)
 		GameConfig.WeaponId.AK47:
 			_slide_kick = 1.0
 			_spawn_shell_casing(Vector3(0.04, 0.06, -0.04), false)
@@ -362,6 +367,30 @@ func _animate_weapon_reload(p: float) -> Dictionary:
 				else:
 					_slide_node.position.z = 0.0
 
+		GameConfig.WeaponId.MP38:
+			# Straight vertical 32-round stick mag drop & insert + left-side bolt pull
+			var cant := sin(clampf(p * 1.08, 0.0, 1.0) * PI)
+			pos = Vector3(-0.04 * cant, -0.07 * cant, 0.03 * cant)
+			rot = Vector3(0.16 * cant, 0.26 * cant, 0.36 * cant)
+			if _mag_pivot != null and is_instance_valid(_mag_pivot):
+				if p < 0.14:
+					_mag_pivot.position = Vector3.ZERO
+				elif p < 0.44:
+					var out_t := (p - 0.14) / 0.30
+					_mag_pivot.position = Vector3(0.0, -0.28 * out_t, 0.0)
+				elif p < 0.72:
+					var in_t := (p - 0.44) / 0.28
+					_mag_pivot.position = Vector3(0.0, -0.28 * (1.0 - in_t), 0.0)
+				else:
+					_mag_pivot.position = Vector3.ZERO
+			if _carrier_node != null and is_instance_valid(_carrier_node):
+				if p >= 0.76 and p <= 0.94:
+					var rack := sin(((p - 0.76) / 0.18) * PI)
+					_carrier_node.position.z = 0.078 * rack
+					pos.z += 0.024 * rack
+				else:
+					_carrier_node.position.z = 0.0
+
 		GameConfig.WeaponId.AK47:
 			var cant := sin(clampf(p * 1.08, 0.0, 1.0) * PI)
 			pos = Vector3(-0.05 * cant, -0.09 * cant, 0.04 * cant)
@@ -537,6 +566,8 @@ func _rebuild_mesh() -> void:
 	match _current_weapon_id:
 		GameConfig.WeaponId.M9_BERETTA:
 			muzzle_z = -0.26
+		GameConfig.WeaponId.MP38:
+			muzzle_z = -0.62
 		GameConfig.WeaponId.AK47:
 			muzzle_z = -0.68
 		GameConfig.WeaponId.SAWED_OFF:
@@ -596,6 +627,47 @@ static func build_weapon_mesh(weapon_id: GameConfig.WeaponId) -> Node3D:
 			var mag_body := _add_box(mag, Vector3(0.028, 0.105, 0.040), Vector3(0.0, -0.032, 0.018), dark_metal)
 			mag_body.rotation.x = deg_to_rad(14.0)
 			_add_box(mag, Vector3(0.034, 0.014, 0.048), Vector3(0.0, -0.084, 0.030), grip_black)
+
+		GameConfig.WeaponId.MP38:
+			# Iconic WWII German MP-38: milled tubular steel receiver, reddish-brown Bakelite lower/grip,
+			# folded steel wire stock, vertical 32-round stick magazine, left-side bolt handle & resting bar!
+			var bakelite := TextureFactory.make_solid_material(Color(0.34, 0.14, 0.10), 0.62, 0.08)
+			var blued_steel := TextureFactory.make_solid_material(Color(0.14, 0.16, 0.19), 0.40, 0.55)
+			# Tubular upper steel receiver + rear cap
+			_add_cyl(root, 0.021, 0.34, Vector3(0.0, 0.056, -0.05), Vector3(deg_to_rad(90.0), 0.0, 0.0), blued_steel)
+			_add_cyl(root, 0.023, 0.032, Vector3(0.0, 0.056, 0.125), Vector3(deg_to_rad(90.0), 0.0, 0.0), dark_metal)
+			# Bakelite lower receiver & angled pistol grip
+			_add_box(root, Vector3(0.036, 0.038, 0.24), Vector3(0.0, 0.024, -0.03), bakelite)
+			var mp_grip := _add_box(root, Vector3(0.034, 0.105, 0.046), Vector3(0.0, -0.034, 0.058), bakelite)
+			mp_grip.rotation.x = deg_to_rad(18.0)
+			# Folded steel underfolder stock bars running neatly under receiver
+			_add_cyl(root, 0.006, 0.24, Vector3(-0.020, 0.012, 0.04), Vector3(deg_to_rad(90.0), 0.0, 0.0), dark_metal)
+			_add_cyl(root, 0.006, 0.24, Vector3(0.020, 0.012, 0.04), Vector3(deg_to_rad(90.0), 0.0, 0.0), dark_metal)
+			_add_box(root, Vector3(0.048, 0.014, 0.024), Vector3(0.0, 0.012, 0.16), dark_metal)
+			# Forward square magazine housing (magwell)
+			_add_box(root, Vector3(0.042, 0.068, 0.052), Vector3(0.0, 0.014, -0.215), blued_steel)
+			# Exposed slender steel barrel + barrel nut + signature under-barrel Bakelite resting bar
+			_add_cyl(root, 0.019, 0.036, Vector3(0.0, 0.056, -0.235), Vector3(deg_to_rad(90.0), 0.0, 0.0), dark_metal)
+			_add_cyl(root, 0.011, 0.34, Vector3(0.0, 0.056, -0.42), Vector3(deg_to_rad(90.0), 0.0, 0.0), blued_steel)
+			_add_box(root, Vector3(0.014, 0.018, 0.19), Vector3(0.0, 0.036, -0.38), bakelite)
+			_add_box(root, Vector3(0.016, 0.022, 0.018), Vector3(0.0, 0.038, -0.475), dark_metal)
+			# Rear flip sight & hooded front sight ring
+			_add_box(root, Vector3(0.022, 0.016, 0.020), Vector3(0.0, 0.080, 0.075), dark_metal)
+			_add_box(root, Vector3(0.020, 0.028, 0.018), Vector3(0.0, 0.078, -0.565), dark_metal)
+
+			# Articulated left-side reciprocating bolt handle
+			var mp_bolt := Node3D.new()
+			mp_bolt.name = "BoltCarrier"
+			root.add_child(mp_bolt)
+			_add_box(mp_bolt, Vector3(0.032, 0.013, 0.018), Vector3(-0.028, 0.056, -0.095), silver_metal)
+			_add_cyl(mp_bolt, 0.011, 0.018, Vector3(-0.044, 0.056, -0.095), Vector3(0.0, 0.0, deg_to_rad(90.0)), dark_metal)
+
+			# Articulated long vertical 32-round straight stick magazine
+			var mp_mag := Node3D.new()
+			mp_mag.name = "MagPivot"
+			root.add_child(mp_mag)
+			_add_box(mp_mag, Vector3(0.026, 0.215, 0.038), Vector3(0.0, -0.105, -0.215), blued_steel)
+			_add_box(mp_mag, Vector3(0.030, 0.014, 0.042), Vector3(0.0, -0.214, -0.215), dark_metal)
 
 		GameConfig.WeaponId.AK47:
 			# Wood stock, receiver, pistol grip, handguard, barrel, gas tube, front sight

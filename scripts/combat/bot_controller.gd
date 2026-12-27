@@ -923,6 +923,8 @@ func _get_burst_duration(w_data: WeaponData) -> float:
 			return randf_range(0.55, 1.15)
 		GameConfig.WeaponId.SAWED_OFF:
 			return randf_range(0.65, 1.10)
+		GameConfig.WeaponId.MP38:
+			return randf_range(1.10, 1.85)
 		GameConfig.WeaponId.AK47:
 			return randf_range(0.85, 1.55)
 		_:

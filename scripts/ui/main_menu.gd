@@ -1447,6 +1447,7 @@ func _build_controls_screen() -> Control:
 		+ " • Russian Cops: PR-73 Baton\n\n"
 		+ "FIREARM PICKUPS (Hold 1 at a time):\n"
 		+ " • M9 Beretta Pistol (Max 75 ammo)\n"
+		+ " • MP-38 SMG — slow & low recoil (Max 128 ammo)\n"
 		+ " • AK-47 Assault Rifle (Max 120 ammo)\n"
 		+ " • Sawed-Off Shotgun (Max 18 ammo)\n"
 		+ " • Mosin-Nagant Rifle (Max 20 ammo)\n"
