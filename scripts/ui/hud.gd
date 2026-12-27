@@ -14,6 +14,7 @@ var _player: PlayerController = null
 # Core UI nodes
 var _damage_flash: ColorRect
 var _crosshair_box: Control
+var _crosshair_bars: Array[ColorRect] = []
 var _hitmarker_label: Label
 var _timer_label: Label
 var _mode_strip_label: Label
@@ -182,8 +183,23 @@ func _update_player_vitals() -> void:
 	var vig := _player.get_damage_vignette()
 	_damage_flash.color = Color(0.75, 0.06, 0.04, vig * 0.45)
 
-	# Crosshair visibility
+	# Crosshair visibility & dynamic zoom tightening
 	_crosshair_box.visible = _player.is_alive and not _player.is_consuming and not _match_over_visible
+	if _crosshair_bars.size() == 4:
+		var z := _player.zoom_blend
+		var gap := lerpf(4.0, 1.5, z)
+		var bar_len := lerpf(7.0, 5.0, z)
+		var ch_col := Color(0.95, 0.95, 0.85, 0.90).lerp(Color(1.0, 0.92, 0.55, 0.95), z)
+		_crosshair_bars[0].position = Vector2(-(gap + bar_len), -1.0)
+		_crosshair_bars[0].size = Vector2(bar_len, 2.0)
+		_crosshair_bars[1].position = Vector2(gap, -1.0)
+		_crosshair_bars[1].size = Vector2(bar_len, 2.0)
+		_crosshair_bars[2].position = Vector2(-1.0, -(gap + bar_len))
+		_crosshair_bars[2].size = Vector2(2.0, bar_len)
+		_crosshair_bars[3].position = Vector2(-1.0, gap)
+		_crosshair_bars[3].size = Vector2(2.0, bar_len)
+		for bar: ColorRect in _crosshair_bars:
+			bar.color = ch_col
 
 	# Health bar (scales to custom Starting Health from Main Menu Gameplay Settings)
 	var hp := int(ceilf(_player.health))
@@ -370,10 +386,11 @@ func _build_hud_layout() -> void:
 	_crosshair_box.set_anchors_preset(Control.PRESET_CENTER)
 	_crosshair_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_crosshair_box)
-	_add_crosshair_bar(_crosshair_box, Vector2(-11, -1), Vector2(7, 2))
-	_add_crosshair_bar(_crosshair_box, Vector2(4, -1), Vector2(7, 2))
-	_add_crosshair_bar(_crosshair_box, Vector2(-1, -11), Vector2(2, 7))
-	_add_crosshair_bar(_crosshair_box, Vector2(-1, 4), Vector2(2, 7))
+	_crosshair_bars.clear()
+	_crosshair_bars.append(_add_crosshair_bar(_crosshair_box, Vector2(-11, -1), Vector2(7, 2)))
+	_crosshair_bars.append(_add_crosshair_bar(_crosshair_box, Vector2(4, -1), Vector2(7, 2)))
+	_crosshair_bars.append(_add_crosshair_bar(_crosshair_box, Vector2(-1, -11), Vector2(2, 7)))
+	_crosshair_bars.append(_add_crosshair_bar(_crosshair_box, Vector2(-1, 4), Vector2(2, 7)))
 
 	_hitmarker_label = Label.new()
 	_hitmarker_label.text = "X"
@@ -626,10 +643,11 @@ func _make_panel() -> PanelContainer:
 	return panel
 
 
-func _add_crosshair_bar(parent: Control, pos: Vector2, sz: Vector2) -> void:
+func _add_crosshair_bar(parent: Control, pos: Vector2, sz: Vector2) -> ColorRect:
 	var bar := ColorRect.new()
 	bar.position = pos
 	bar.size = sz
 	bar.color = Color(0.95, 0.95, 0.85, 0.90)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(bar)
+	return bar

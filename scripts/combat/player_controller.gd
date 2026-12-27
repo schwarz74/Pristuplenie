@@ -23,6 +23,8 @@ var _time_on_floor: float = 0.0
 var _was_on_floor: bool = true
 var bhop_streak: int = 0
 var horizontal_speed: float = 0.0
+var is_zooming: bool = false
+var zoom_blend: float = 0.0
 var input_enabled: bool = true
 
 
@@ -145,6 +147,8 @@ func _on_spawned() -> void:
 	_was_on_floor = true
 	bhop_streak = 0
 	horizontal_speed = 0.0
+	is_zooming = false
+	zoom_blend = 0.0
 	if head != null:
 		head.position = Vector3(0.0, GameConfig.STAND_EYE_HEIGHT, 0.0)
 		head.rotation = Vector3.ZERO
@@ -155,12 +159,16 @@ func _on_spawned() -> void:
 	if viewmodel != null:
 		viewmodel.visible = true
 		viewmodel.set_reloading(false)
+		viewmodel.set_zoom_factor(0.0)
 		viewmodel.show_weapon(get_active_weapon_id())
 
 
 func _on_died() -> void:
 	_death_respawn_lockout = 0.20
+	is_zooming = false
+	zoom_blend = 0.0
 	if viewmodel != null:
+		viewmodel.set_zoom_factor(0.0)
 		viewmodel.visible = false
 	_pick_next_spectate_target()
 
@@ -187,8 +195,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * GameState.mouse_sensitivity)
-		_pitch = clampf(_pitch - mm.relative.y * GameState.mouse_sensitivity, deg_to_rad(-84.0), deg_to_rad(84.0))
+		var sens_scale := clampf(camera.fov / 82.0, 0.38, 1.0) if camera != null else 1.0
+		var eff_sens := GameState.mouse_sensitivity * sens_scale
+		rotate_y(-mm.relative.x * eff_sens)
+		_pitch = clampf(_pitch - mm.relative.y * eff_sens, deg_to_rad(-84.0), deg_to_rad(84.0))
 		head.rotation.x = _pitch
 		if viewmodel != null:
 			viewmodel.add_mouse_sway(mm.relative)
@@ -262,6 +272,12 @@ func _physics_process(delta: float) -> void:
 
 func _process_combatant(delta: float) -> void:
 	if not input_enabled:
+		is_zooming = false
+		zoom_blend = lerpf(zoom_blend, 0.0, minf(1.0, delta * 14.0))
+		if camera != null:
+			camera.fov = lerpf(camera.fov, 82.0, minf(1.0, delta * 12.0))
+		if viewmodel != null:
+			viewmodel.set_zoom_factor(zoom_blend)
 		velocity.x = lerpf(velocity.x, 0.0, minf(1.0, delta * 10.0))
 		velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 10.0))
 		if not is_on_floor():
@@ -352,20 +368,30 @@ func _process_combatant(delta: float) -> void:
 	move_and_slide()
 	horizontal_speed = Vector2(velocity.x, velocity.z).length()
 
-	# Smooth eye height, dynamic bhop FOV punch & subtle air-strafe roll
+	# Smooth eye height, Zoom In / ADS FOV + dynamic bhop FOV punch & subtle air-strafe roll
 	var target_eye := GameConfig.CROUCH_EYE_HEIGHT if is_crouching else GameConfig.STAND_EYE_HEIGHT
 	head.position.y = lerpf(head.position.y, target_eye, minf(1.0, delta * 12.0))
 
+	is_zooming = (
+		Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		and Input.is_action_pressed("zoom")
+		and not is_consuming
+		and not is_reloading
+	)
+	zoom_blend = lerpf(zoom_blend, 1.0 if is_zooming else 0.0, minf(1.0, delta * 14.0))
+
 	if camera != null:
 		var speed_excess := clampf((horizontal_speed - GameConfig.SPRINT_SPEED) / maxf(0.1, GameConfig.BHOP_MAX_SPEED - GameConfig.SPRINT_SPEED), 0.0, 1.0)
-		var target_fov := 82.0 + speed_excess * 10.0
-		camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 7.5))
+		var hip_fov := 82.0 + speed_excess * 10.0
+		var zoom_fov := get_active_weapon_data().zoom_fov
+		var target_fov := lerpf(hip_fov, zoom_fov, zoom_blend)
+		camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 16.0))
 
 	if is_consuming and consuming_id == GameConfig.ConsumableId.VODKA:
 		_vodka_wobble += delta * 5.0
 		camera.rotation.z = sin(_vodka_wobble) * 0.045
 	else:
-		var strafe_tilt := (-input_vec.x * 0.028) if (not is_on_floor() and horizontal_speed > GameConfig.WALK_SPEED * 0.8) else 0.0
+		var strafe_tilt := (-input_vec.x * 0.028 * lerpf(1.0, 0.25, zoom_blend)) if (not is_on_floor() and horizontal_speed > GameConfig.WALK_SPEED * 0.8) else 0.0
 		camera.rotation.z = lerpf(camera.rotation.z, strafe_tilt, minf(1.0, delta * 8.5))
 
 	# Firing (semi-auto on press, automatic on hold)
@@ -384,9 +410,9 @@ func _process_combatant(delta: float) -> void:
 						AudioSynth.play_2d(w_data.sound_key, -2.0 if not w_data.is_melee else -4.0)
 						_on_weapon_fired(w_data)
 						if _match_bridge != null and _match_bridge.has_method("client_send_fire"):
-							_match_bridge.call("client_send_fire", aim_origin, aim_dir)
+							_match_bridge.call("client_send_fire", aim_origin, aim_dir, is_zooming)
 			else:
-				try_fire(aim_origin, aim_dir)
+				try_fire(aim_origin, aim_dir, is_zooming)
 
 	# Smooth recoil recovery
 	if _recoil_pitch_recover > 0.0:
@@ -398,6 +424,7 @@ func _process_combatant(delta: float) -> void:
 	# Update viewmodel motion
 	if viewmodel != null:
 		var speed_ratio := Vector2(velocity.x, velocity.z).length() / GameConfig.SPRINT_SPEED
+		viewmodel.set_zoom_factor(zoom_blend)
 		viewmodel.set_use_progress(get_consumable_progress())
 		viewmodel.update_motion(delta, clampf(speed_ratio, 0.0, 1.0), is_on_floor())
 
@@ -416,7 +443,7 @@ func _on_weapon_visual_changed() -> void:
 func _on_weapon_fired(w_data: WeaponData) -> void:
 	if viewmodel != null:
 		viewmodel.trigger_fire(w_data)
-	var kick := deg_to_rad(w_data.recoil_pitch)
+	var kick := deg_to_rad(w_data.recoil_pitch) * lerpf(1.0, 0.72, zoom_blend)
 	_pitch = clampf(_pitch + kick, deg_to_rad(-84.0), deg_to_rad(84.0))
 	_recoil_pitch_recover += kick * 0.55
 	head.rotation.x = _pitch

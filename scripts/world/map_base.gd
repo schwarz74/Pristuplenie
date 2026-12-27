@@ -4,12 +4,15 @@ extends Node3D
 ## Provides modular PS2-styled geometry & prop builders, spawn point registries,
 ## indexed random pickup spawners (LAN-compatible), and an AStar3D waypoint graph.
 
+signal dropped_weapon_removed(drop_id: int)
+
 var ffa_spawns: Array[Transform3D] = []
 var gopnik_spawns: Array[Transform3D] = []
 var cop_spawns: Array[Transform3D] = []
 var weapon_spawn_points: Array[Vector3] = []
 var consumable_spawn_points: Array[Vector3] = []
 var active_pickups: Array[PickupItem] = []
+var dropped_pickups: Dictionary = {}   # int (drop_id) -> PickupItem
 
 var astar: AStar3D = AStar3D.new()
 var _waypoint_positions: Array[Vector3] = []
@@ -76,9 +79,62 @@ func get_safest_ffa_spawn(combatants: Array[Combatant]) -> Transform3D:
 
 
 func reset_pickups_for_round() -> void:
+	clear_dropped_pickups()
 	for p: PickupItem in active_pickups:
 		if is_instance_valid(p):
 			p.reset_for_round()
+
+
+func spawn_dropped_weapon(drop_id: int, weapon_id: GameConfig.WeaponId, ammo: int, world_pos: Vector3) -> PickupItem:
+	remove_dropped_weapon(drop_id)
+	var pickup := PickupItem.new()
+	pickup.configure_as_drop(drop_id, weapon_id, ammo)
+	pickup.position = world_pos
+	pickup.dropped_consumed.connect(_on_dropped_weapon_consumed)
+	dropped_pickups[drop_id] = pickup
+	_pickup_root.add_child(pickup)
+	return pickup
+
+
+func _on_dropped_weapon_consumed(drop_id: int) -> void:
+	dropped_pickups.erase(drop_id)
+	dropped_weapon_removed.emit(drop_id)
+
+
+func remove_dropped_weapon(drop_id: int) -> void:
+	if not dropped_pickups.has(drop_id):
+		return
+	var pickup: PickupItem = dropped_pickups[drop_id]
+	dropped_pickups.erase(drop_id)
+	if is_instance_valid(pickup):
+		pickup.queue_free()
+
+
+func clear_dropped_pickups() -> void:
+	for drop_id_v: Variant in dropped_pickups.keys():
+		var pickup: PickupItem = dropped_pickups[drop_id_v]
+		if is_instance_valid(pickup):
+			pickup.queue_free()
+	dropped_pickups.clear()
+
+
+func get_dropped_pickup(drop_id: int) -> PickupItem:
+	var p: Variant = dropped_pickups.get(drop_id, null)
+	if p != null and is_instance_valid(p):
+		return p as PickupItem
+	return null
+
+
+func get_all_pickups() -> Array[PickupItem]:
+	var all_list: Array[PickupItem] = []
+	for p: PickupItem in active_pickups:
+		if is_instance_valid(p):
+			all_list.append(p)
+	for drop_id_v: Variant in dropped_pickups.keys():
+		var dp: PickupItem = dropped_pickups[drop_id_v]
+		if is_instance_valid(dp):
+			all_list.append(dp)
+	return all_list
 
 
 func _spawn_all_pickups() -> void:

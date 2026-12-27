@@ -306,6 +306,11 @@ func _evaluate_state() -> void:
 	var seen_weapon: PickupItem = null
 	if not has_ranged:
 		seen_weapon = _find_visible_pickup(true)
+	else:
+		var cur_w := GameState.get_weapon(primary_weapon_id)
+		var max_ammo := GameState.get_scaled_max_ammo(cur_w)
+		if get_primary_total_ammo() < max_ammo and get_primary_total_ammo() <= cur_w.mag_size:
+			seen_weapon = _find_visible_pickup(true, primary_weapon_id)
 
 	var seen_heal: PickupItem = null
 	if low_health and not has_consumable:
@@ -408,6 +413,11 @@ func _evaluate_state() -> void:
 	# Low health & spotted Cigarettes or Vodka -> go pick it up
 	if seen_heal != null:
 		_begin_seek_pickup(seen_heal)
+		return
+
+	# Low ammo & spotted matching weapon drop -> top up ammo
+	if seen_weapon != null:
+		_begin_seek_pickup(seen_weapon)
 		return
 
 	# Otherwise roam the map actively
@@ -1120,12 +1130,18 @@ func _can_see_pickup(pickup: PickupItem) -> bool:
 	return _has_ray_los(get_eye_position(), pt)
 
 
-func _find_visible_pickup(want_weapon: bool) -> PickupItem:
+func _find_visible_pickup(want_weapon: bool, match_weapon_id: int = -1) -> PickupItem:
 	var best: PickupItem = null
 	var best_score := 99999.0
 
-	for p: PickupItem in _all_pickups_ref:
+	var pickup_list: Array[PickupItem] = _all_pickups_ref
+	if _map_ref != null and _map_ref.has_method("get_all_pickups"):
+		pickup_list = _map_ref.call("get_all_pickups")
+
+	for p: PickupItem in pickup_list:
 		if not is_instance_valid(p) or not p.is_available() or p.is_weapon_pickup != want_weapon:
+			continue
+		if want_weapon and match_weapon_id >= 0 and int(p.weapon_id) != match_weapon_id:
 			continue
 		var pid := p.get_instance_id()
 		if _ignored_pickups.has(pid) and _elapsed_time < float(_ignored_pickups[pid]):

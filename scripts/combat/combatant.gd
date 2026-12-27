@@ -238,6 +238,19 @@ func get_primary_total_ammo() -> int:
 	return primary_mag_ammo + primary_reserve_ammo
 
 
+func get_death_drop_info() -> Dictionary:
+	## Returns the firearm & remaining ammo to drop when this combatant dies.
+	if has_primary and get_primary_total_ammo() > 0:
+		var w_data := GameState.get_weapon(primary_weapon_id)
+		if not w_data.is_melee:
+			return {
+				"has_drop": true,
+				"weapon_id": primary_weapon_id,
+				"ammo": get_primary_total_ammo(),
+			}
+	return {"has_drop": false}
+
+
 func get_eye_position() -> Vector3:
 	var h := GameConfig.CROUCH_EYE_HEIGHT if is_crouching else GameConfig.STAND_EYE_HEIGHT
 	return global_position + Vector3(0.0, h, 0.0)
@@ -251,12 +264,35 @@ func is_enemy_of(other: Combatant) -> bool:
 	return other.team != team
 
 
-func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false) -> bool:
+func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false, ammo_override: int = -1) -> bool:
 	if not is_alive:
 		return false
 	var w_data := GameState.get_weapon(weapon_id)
 	if w_data.is_melee:
 		return false
+
+	var incoming_ammo := ammo_override if ammo_override > 0 else GameState.get_scaled_pickup_ammo(w_data)
+	var max_ammo := GameState.get_scaled_max_ammo(w_data)
+
+	# Touching a weapon drop of the same firearm adds ammo up to the weapon's cap.
+	if has_primary and get_primary_total_ammo() > 0 and primary_weapon_id == weapon_id:
+		var current_total := get_primary_total_ammo()
+		if current_total >= max_ammo:
+			if force_swap and is_human:
+				status_message.emit("%s ammo full (%d/%d)" % [w_data.display_name, current_total, max_ammo])
+			return false
+		var space := max_ammo - current_total
+		var added := mini(incoming_ammo, space)
+		primary_reserve_ammo += added
+		var new_total := get_primary_total_ammo()
+		if is_human:
+			AudioSynth.play_2d("pickup", -2.5)
+		if new_total >= max_ammo:
+			status_message.emit("+%d %s ammo (MAX %d/%d)" % [added, w_data.short_name, new_total, max_ammo])
+		else:
+			status_message.emit("+%d %s ammo (%d/%d)" % [added, w_data.short_name, new_total, max_ammo])
+		inventory_changed.emit()
+		return true
 
 	# Players can only hold ONE picked-up firearm at a time.
 	if has_primary and get_primary_total_ammo() > 0 and not force_swap:
@@ -266,7 +302,7 @@ func try_pickup_weapon(weapon_id: GameConfig.WeaponId, force_swap: bool = false)
 	is_reloading = false
 	has_primary = true
 	primary_weapon_id = weapon_id
-	var total_ammo := GameState.get_scaled_pickup_ammo(w_data)
+	var total_ammo := mini(incoming_ammo, max_ammo)
 	primary_mag_ammo = mini(w_data.mag_size, total_ammo)
 	primary_reserve_ammo = maxi(0, total_ammo - primary_mag_ammo)
 	using_primary = true
@@ -471,7 +507,7 @@ func serialize_snapshot() -> Dictionary:
 # FIRING, MELEE & DAMAGE RESOLUTION
 # ============================================================================
 
-func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
+func try_fire(aim_origin: Vector3, aim_dir: Vector3, zoomed: bool = false) -> bool:
 	if not is_alive or fire_cooldown > 0.0 or is_reloading:
 		return false
 	if is_consuming:
@@ -506,7 +542,8 @@ func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
 	if w_data.is_melee:
 		_perform_melee_attack(aim_origin, aim_dir, w_data)
 	else:
-		_perform_firearm_attack(aim_origin, aim_dir, w_data)
+		var spread_mult := 0.45 if zoomed else 1.0
+		_perform_firearm_attack(aim_origin, aim_dir, w_data, spread_mult)
 		if primary_mag_ammo <= 0:
 			if primary_reserve_ammo > 0:
 				start_reload()
@@ -570,7 +607,7 @@ func _perform_melee_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weapon
 		shot_visualized.emit(self, w_data.id, aim_origin, PackedVector3Array(), PackedByteArray())
 
 
-func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: WeaponData) -> void:
+func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: WeaponData, spread_mult: float = 1.0) -> void:
 	var space_state := get_world_3d().direct_space_state
 	var any_hit_target: Combatant = null
 	var any_headshot := false
@@ -588,7 +625,7 @@ func _perform_firearm_attack(aim_origin: Vector3, aim_dir: Vector3, w_data: Weap
 	var flesh_flags := PackedByteArray()
 
 	for _p in range(w_data.pellets):
-		var spread_rad := deg_to_rad(w_data.spread_deg)
+		var spread_rad := deg_to_rad(w_data.spread_deg * spread_mult)
 		var sx := randf_range(-spread_rad, spread_rad)
 		var sy := randf_range(-spread_rad, spread_rad)
 		var pellet_dir := (aim_dir + right_vec * sx + up_vec * sy).normalized()

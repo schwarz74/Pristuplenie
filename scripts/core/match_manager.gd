@@ -31,6 +31,7 @@ var match_result_subtitle: String = ""
 # Network sync timers (20 Hz)
 var _net_tick_timer: float = 0.0
 const NET_TICK_INTERVAL: float = 0.05
+var _next_drop_id: int = 10000
 
 # UI & post-process references
 var hud: GameHUD = null
@@ -114,6 +115,7 @@ func _load_selected_map() -> void:
 	if NetworkManager.is_online() and NetworkManager.is_host():
 		for p: PickupItem in current_map.active_pickups:
 			p.state_changed.connect(_on_pickup_state_changed)
+		current_map.dropped_weapon_removed.connect(_on_dropped_weapon_removed)
 
 
 func _spawn_lobby_combatants() -> void:
@@ -273,6 +275,7 @@ func _start_round() -> void:
 	AudioSynth.play_2d("round_horn", -5.0, 0.02)
 	_sync_all_pickups_to_clients()
 	if NetworkManager.is_online():
+		_rpc_clear_dropped_weapons.rpc()
 		_rpc_sync_round_info.rpc(current_round, gopnik_round_wins, cop_round_wins, int(phase))
 		_broadcast_world_snapshot()
 
@@ -327,6 +330,13 @@ func _process(delta: float) -> void:
 
 
 func _on_combatant_died(victim: Combatant, killer: Combatant, weapon_name: String, is_headshot: bool) -> void:
+	# Drop the weapon the dead player/bot last used (if carrying a firearm with ammo)
+	if victim != null and is_instance_valid(victim) and current_map != null:
+		var drop_info := victim.get_death_drop_info()
+		if bool(drop_info.get("has_drop", false)):
+			var drop_pos := _find_grounded_drop_position(victim.global_position)
+			_spawn_host_dropped_weapon(drop_info["weapon_id"] as GameConfig.WeaponId, int(drop_info["ammo"]), drop_pos)
+
 	if killer != null and killer != victim and killer.is_enemy_of(victim):
 		killer.kills += 1
 		if randf() < 0.42:
@@ -445,13 +455,44 @@ func _respawn_ffa_combatant(c: Combatant) -> void:
 		_rpc_force_respawn.rpc_id(c.owner_peer_id, sp.origin, sp.basis.get_euler().y)
 
 
+func _find_grounded_drop_position(origin_pos: Vector3) -> Vector3:
+	var w3d := get_world_3d()
+	if w3d == null:
+		return origin_pos
+	var space := w3d.direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		origin_pos + Vector3(0.0, 0.85, 0.0),
+		origin_pos + Vector3(0.0, -20.0, 0.0),
+		GameConfig.LAYER_WORLD
+	)
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		return hit["position"] as Vector3
+	return origin_pos
+
+
+func _spawn_host_dropped_weapon(weapon_id: GameConfig.WeaponId, ammo: int, world_pos: Vector3) -> void:
+	if current_map == null or ammo <= 0:
+		return
+	var drop_id := _next_drop_id
+	_next_drop_id += 1
+	current_map.spawn_dropped_weapon(drop_id, weapon_id, ammo, world_pos)
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_spawn_dropped_weapon.rpc(drop_id, int(weapon_id), ammo, world_pos)
+
+
+func _on_dropped_weapon_removed(drop_id: int) -> void:
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_remove_dropped_weapon.rpc(drop_id)
+
+
 # ============================================================================
 # LAN CLIENT -> HOST BRIDGE & AUTHORITATIVE RPCs
 # ============================================================================
 
-func client_send_fire(aim_origin: Vector3, aim_dir: Vector3) -> void:
+func client_send_fire(aim_origin: Vector3, aim_dir: Vector3, zoomed: bool = false) -> void:
 	if NetworkManager.is_online() and not NetworkManager.is_host():
-		_rpc_client_fire.rpc_id(1, aim_origin, aim_dir)
+		_rpc_client_fire.rpc_id(1, aim_origin, aim_dir, zoomed)
 
 
 func client_send_action(action_name: String, arg: int) -> void:
@@ -480,13 +521,13 @@ func _rpc_client_pose(pos: Vector3, yaw: float, crouching: bool) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_client_fire(aim_origin: Vector3, aim_dir: Vector3) -> void:
+func _rpc_client_fire(aim_origin: Vector3, aim_dir: Vector3, zoomed: bool = false) -> void:
 	if not NetworkManager.is_host():
 		return
 	var pid := multiplayer.get_remote_sender_id()
 	var c: Combatant = _peer_to_combatant.get(pid, null)
 	if c != null and c.is_alive:
-		c.try_fire(aim_origin, aim_dir.normalized())
+		c.try_fire(aim_origin, aim_dir.normalized(), zoomed)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -515,10 +556,13 @@ func _rpc_client_action(action_name: String, arg: int) -> void:
 		"cancel_consume":
 			c.cancel_consumable()
 		"pickup_swap":
-			if arg >= 0 and arg < current_map.active_pickups.size():
-				var p := current_map.active_pickups[arg]
-				if p.global_position.distance_to(c.global_position) <= 3.5:
-					p.try_collect(c, true)
+			var p: PickupItem = null
+			if arg >= 10000:
+				p = current_map.get_dropped_pickup(arg)
+			elif arg >= 0 and arg < current_map.active_pickups.size():
+				p = current_map.active_pickups[arg]
+			if p != null and p.global_position.distance_to(c.global_position) <= 3.5:
+				p.try_collect(c, true)
 
 
 func _broadcast_world_snapshot() -> void:
@@ -594,6 +638,24 @@ func _rpc_sync_pickup(idx: int, available: bool, item_id: int) -> void:
 		current_map.active_pickups[idx].apply_network_state(available, item_id)
 
 
+@rpc("authority", "call_remote", "reliable")
+func _rpc_spawn_dropped_weapon(drop_id: int, weapon_id_int: int, ammo: int, pos: Vector3) -> void:
+	if current_map != null:
+		current_map.spawn_dropped_weapon(drop_id, weapon_id_int as GameConfig.WeaponId, ammo, pos)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_remove_dropped_weapon(drop_id: int) -> void:
+	if current_map != null:
+		current_map.remove_dropped_weapon(drop_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_clear_dropped_weapons() -> void:
+	if current_map != null:
+		current_map.clear_dropped_pickups()
+
+
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_shot_fx(shooter_id: int, weapon_id_int: int, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray) -> void:
 	var w_data := GameState.get_weapon(weapon_id_int as GameConfig.WeaponId)
@@ -638,6 +700,10 @@ func _sync_all_pickups_to_clients() -> void:
 func _sync_all_pickups_to_peer(peer_id: int) -> void:
 	for p: PickupItem in current_map.active_pickups:
 		_rpc_sync_pickup.rpc_id(peer_id, p.pickup_index, p.is_available(), p.get_current_item_id())
+	for drop_id_v: Variant in current_map.dropped_pickups.keys():
+		var dp: PickupItem = current_map.dropped_pickups[drop_id_v]
+		if is_instance_valid(dp) and dp.is_available():
+			_rpc_spawn_dropped_weapon.rpc_id(peer_id, dp.pickup_index, int(dp.weapon_id), dp.get_weapon_ammo_amount(), dp.global_position)
 
 
 func _broadcast_banner(title: String, sub: String, dur: float) -> void:

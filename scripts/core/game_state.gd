@@ -54,6 +54,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"action": "sprint", "label": "Sprint", "type": "key", "code": KEY_SHIFT},
 	{"action": "crouch", "label": "Crouch (Slav Squat)", "type": "key", "code": KEY_CTRL},
 	{"action": "fire", "label": "Fire / Melee Slash", "type": "mouse", "code": MOUSE_BUTTON_LEFT},
+	{"action": "zoom", "label": "Zoom In / Aim", "type": "mouse", "code": MOUSE_BUTTON_RIGHT},
 	{"action": "reload", "label": "Reload Weapon", "type": "key", "code": KEY_R},
 	{"action": "interact", "label": "Swap Firearm / Interact", "type": "key", "code": KEY_E},
 	{"action": "slot_melee", "label": "Equip Melee Weapon", "type": "key", "code": KEY_1},
@@ -345,13 +346,6 @@ func _apply_default_input_actions() -> void:
 	InputMap.action_erase_events("pause")
 	_append_key("pause", KEY_ESCAPE)
 
-	if not InputMap.has_action("alt_action"):
-		InputMap.add_action("alt_action")
-	InputMap.action_erase_events("alt_action")
-	var rmb := InputEventMouseButton.new()
-	rmb.button_index = MOUSE_BUTTON_RIGHT
-	InputMap.action_add_event("alt_action", rmb)
-
 
 func _append_key(action_name: String, keycode: Key) -> void:
 	var ev := InputEventKey.new()
@@ -398,6 +392,13 @@ func get_scaled_pickup_ammo(w_data: WeaponData) -> int:
 	return maxi(1, int(roundf(float(w_data.pickup_total_ammo) * ammo_multiplier)))
 
 
+func get_scaled_max_ammo(w_data: WeaponData) -> int:
+	if w_data.is_melee:
+		return 0
+	var scaled_pickup := get_scaled_pickup_ammo(w_data)
+	return maxi(scaled_pickup, int(roundf(float(w_data.max_total_ammo) * ammo_multiplier)))
+
+
 func get_weapon(weapon_id: GameConfig.WeaponId) -> WeaponData:
 	return weapons.get(weapon_id, weapons[GameConfig.WeaponId.BUTTERFLY_KNIFE])
 
@@ -435,6 +436,7 @@ func _register_weapons() -> void:
 	knife.sound_key = "knife_swing"
 	knife.pickup_color = Color(0.75, 0.78, 0.82)
 	knife.bot_preferred_range = 2.0
+	knife.zoom_fov = 58.0
 	weapons[knife.id] = knife
 
 	var baton := WeaponData.new()
@@ -452,6 +454,7 @@ func _register_weapons() -> void:
 	baton.sound_key = "baton_swing"
 	baton.pickup_color = Color(0.22, 0.24, 0.30)
 	baton.bot_preferred_range = 2.2
+	baton.zoom_fov = 58.0
 	weapons[baton.id] = baton
 
 	var m9 := WeaponData.new()
@@ -471,6 +474,8 @@ func _register_weapons() -> void:
 	m9.recoil_kick = 0.08
 	m9.mag_size = 15
 	m9.pickup_total_ammo = 24
+	m9.max_total_ammo = 75
+	m9.zoom_fov = 60.0
 	m9.sound_key = "m9_shot"
 	m9.pickup_color = Color(0.55, 0.65, 0.82)
 	m9.tracer_color = Color(1.0, 0.92, 0.62)
@@ -494,6 +499,8 @@ func _register_weapons() -> void:
 	ak.recoil_kick = 0.09
 	ak.mag_size = 30
 	ak.pickup_total_ammo = 36
+	ak.max_total_ammo = 120
+	ak.zoom_fov = 54.0
 	ak.sound_key = "ak47_shot"
 	ak.pickup_color = Color(0.88, 0.62, 0.25)
 	ak.tracer_color = Color(1.0, 0.84, 0.42)
@@ -517,6 +524,8 @@ func _register_weapons() -> void:
 	shotty.recoil_kick = 0.18
 	shotty.mag_size = 2
 	shotty.pickup_total_ammo = 6
+	shotty.max_total_ammo = 18
+	shotty.zoom_fov = 64.0
 	shotty.sound_key = "shotgun_shot"
 	shotty.pickup_color = Color(0.86, 0.36, 0.24)
 	shotty.tracer_color = Color(1.0, 0.72, 0.35)
@@ -540,6 +549,8 @@ func _register_weapons() -> void:
 	mosin.recoil_kick = 0.20
 	mosin.mag_size = 5
 	mosin.pickup_total_ammo = 6
+	mosin.max_total_ammo = 20
+	mosin.zoom_fov = 36.0
 	mosin.sound_key = "mosin_shot"
 	mosin.pickup_color = Color(0.68, 0.84, 0.42)
 	mosin.tracer_color = Color(1.0, 0.96, 0.78)

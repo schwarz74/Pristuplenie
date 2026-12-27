@@ -6,18 +6,22 @@ extends Area3D
 ## settings (configured from the Main Menu) and replicated over LAN by the Host.
 
 signal state_changed(pickup_index: int, available: bool, item_id: int)
+signal dropped_consumed(drop_id: int)
 
 @export var is_weapon_pickup: bool = true
 
 var pickup_index: int = -1
 var weapon_id: GameConfig.WeaponId = GameConfig.WeaponId.AK47
 var consumable_id: GameConfig.ConsumableId = GameConfig.ConsumableId.CIGARETTE
+var is_dropped_weapon: bool = false
+var custom_ammo: int = -1
 
 var _visual_pivot: Node3D
 var _ring_mesh: MeshInstance3D
 var _label: Label3D
 var _available: bool = true
 var _respawn_timer: float = 0.0
+var _drop_lifetime: float = 0.0
 var _bob_time: float = 0.0
 
 
@@ -61,10 +65,27 @@ func _ready() -> void:
 	body_exited.connect(_on_body_exited)
 
 	_bob_time = randf_range(0.0, TAU)
-	if NetworkManager.is_host():
+	if is_dropped_weapon:
+		_apply_available_visual()
+	elif NetworkManager.is_host():
 		reset_for_round()
 	else:
 		_set_unavailable_visual()
+
+
+func configure_as_drop(p_drop_id: int, p_weapon_id: GameConfig.WeaponId, p_ammo: int, lifetime: float = 40.0) -> void:
+	is_weapon_pickup = true
+	is_dropped_weapon = true
+	pickup_index = p_drop_id
+	weapon_id = p_weapon_id
+	custom_ammo = maxi(1, p_ammo)
+	_drop_lifetime = lifetime
+
+
+func get_weapon_ammo_amount() -> int:
+	if custom_ammo > 0:
+		return custom_ammo
+	return GameState.get_scaled_pickup_ammo(GameState.get_weapon(weapon_id))
 
 
 func reset_for_round() -> void:
@@ -126,7 +147,7 @@ func _apply_available_visual() -> void:
 		mesh_node.scale = Vector3(1.55, 1.55, 1.55)
 		_visual_pivot.add_child(mesh_node)
 		glow_color = w_data.pickup_color
-		_label.text = "%s (%d)" % [w_data.short_name, GameState.get_scaled_pickup_ammo(w_data)]
+		_label.text = "%s (%d)" % [w_data.short_name, get_weapon_ammo_amount()]
 		_label.modulate = glow_color.lightened(0.2)
 	else:
 		var c_data := GameState.get_consumable(consumable_id)
@@ -152,11 +173,17 @@ func _set_unavailable_visual() -> void:
 
 func _process(delta: float) -> void:
 	if not _available:
-		if NetworkManager.is_host() and _respawn_timer > 0.0:
+		if not is_dropped_weapon and NetworkManager.is_host() and _respawn_timer > 0.0:
 			_respawn_timer -= delta
 			if _respawn_timer <= 0.0:
 				roll_random_item()
 		return
+
+	if is_dropped_weapon and NetworkManager.is_host() and _drop_lifetime > 0.0:
+		_drop_lifetime -= delta
+		if _drop_lifetime <= 0.0:
+			_consume_pickup()
+			return
 
 	_bob_time += delta * 2.4
 	_visual_pivot.rotation.y += delta * 1.65
@@ -193,10 +220,15 @@ func get_prompt_text(player: PlayerController) -> String:
 	if is_weapon_pickup:
 		var w_data := GameState.get_weapon(weapon_id)
 		if player.has_primary and player.get_primary_total_ammo() > 0:
+			if player.primary_weapon_id == weapon_id:
+				var max_ammo := GameState.get_scaled_max_ammo(w_data)
+				if player.get_primary_total_ammo() >= max_ammo:
+					return "%s AMMO FULL (%d/%d)" % [w_data.short_name, player.get_primary_total_ammo(), max_ammo]
+				return "[%s] Take %s ammo (+%d)" % [key, w_data.short_name, get_weapon_ammo_amount()]
 			return "[%s] Swap for %s (%d ammo)" % [
 				key,
 				w_data.display_name,
-				GameState.get_scaled_pickup_ammo(w_data),
+				get_weapon_ammo_amount(),
 			]
 	else:
 		if player.has_consumable and player.held_consumable_id != consumable_id:
@@ -213,7 +245,7 @@ func try_collect(combatant: Combatant, force_swap: bool) -> bool:
 
 	var collected := false
 	if is_weapon_pickup:
-		collected = combatant.try_pickup_weapon(weapon_id, force_swap)
+		collected = combatant.try_pickup_weapon(weapon_id, force_swap, custom_ammo)
 	else:
 		collected = combatant.try_pickup_consumable(consumable_id, force_swap)
 
@@ -227,6 +259,10 @@ func try_collect(combatant: Combatant, force_swap: bool) -> bool:
 
 func _consume_pickup() -> void:
 	_set_unavailable_visual()
+	if is_dropped_weapon:
+		dropped_consumed.emit(pickup_index)
+		queue_free()
+		return
 	var base_t := GameState.weapon_respawn_time if is_weapon_pickup else GameState.consumable_respawn_time
 	_respawn_timer = randf_range(base_t * 0.80, base_t * 1.25)
 	state_changed.emit(pickup_index, false, get_current_item_id())

@@ -25,6 +25,10 @@ extends Resource
 # Limited pickup ammo (ignored for melee weapons)
 @export var mag_size: int = 15
 @export var pickup_total_ammo: int = 15
+@export var max_total_ammo: int = 60
+
+# Aim / Zoom camera FOV (base hip-fire FOV is 82 deg)
+@export var zoom_fov: float = 58.0
 
 # Visual & audio hooks
 @export var sound_key: String = "pistol"

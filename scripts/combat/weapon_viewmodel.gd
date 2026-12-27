@@ -34,6 +34,7 @@ var _melee_anim: float = 0.0
 var _draw_anim: float = 0.0
 var _flash_timer: float = 0.0
 var _use_progress: float = 0.0
+var _zoom_factor: float = 0.0
 
 # Mechanical cycle timers
 var _slide_kick: float = 0.0          # M9 slide / AK bolt carrier blowback
@@ -113,6 +114,25 @@ func set_use_progress(progress: float) -> void:
 	_use_progress = clampf(progress, 0.0, 1.0)
 
 
+func set_zoom_factor(zoom_t: float) -> void:
+	_zoom_factor = clampf(zoom_t, 0.0, 1.0)
+
+
+func _get_ads_pos() -> Vector3:
+	match _current_weapon_id:
+		GameConfig.WeaponId.M9_BERETTA:
+			return Vector3(0.0, -0.095, -0.34)
+		GameConfig.WeaponId.AK47:
+			return Vector3(0.0, -0.115, -0.36)
+		GameConfig.WeaponId.SAWED_OFF:
+			return Vector3(0.0, -0.095, -0.36)
+		GameConfig.WeaponId.MOSIN:
+			return Vector3(0.0, -0.125, -0.38)
+		_:
+			# Tuck melee slightly down-right while focus-zooming so view stays clear
+			return Vector3(0.28, -0.30, -0.44)
+
+
 func add_mouse_sway(delta_mouse: Vector2) -> void:
 	_sway_offset.x = clampf(_sway_offset.x - delta_mouse.x * 0.0008, -0.05, 0.05)
 	_sway_offset.y = clampf(_sway_offset.y + delta_mouse.y * 0.0008, -0.04, 0.04)
@@ -167,15 +187,20 @@ func update_motion(delta: float, move_speed_ratio: float, on_floor: bool) -> voi
 	else:
 		_bob_time += delta * 1.4
 
-	var bob_amp := 0.014 * move_speed_ratio if on_floor else 0.003
+	var effective_zoom := 0.0 if (_is_reloading or _showing_consumable or _bolt_cycle_active or _draw_anim > 0.25) else _zoom_factor
+	var sway_bob_scale := lerpf(1.0, 0.22, effective_zoom)
+	var recoil_vis_scale := lerpf(1.0, 0.55, effective_zoom)
+
+	var bob_amp := (0.014 * move_speed_ratio if on_floor else 0.003) * sway_bob_scale
 	var bob_vec := Vector3(
 		cos(_bob_time) * bob_amp,
 		absf(sin(_bob_time)) * bob_amp * 1.2,
 		0.0
 	)
 
-	var target_pos := _base_pos + bob_vec + _recoil_offset + Vector3(_sway_offset.x, _sway_offset.y, 0.0)
-	var target_rot := _recoil_rot
+	var rest_pos := _base_pos.lerp(_get_ads_pos(), effective_zoom)
+	var target_pos := rest_pos + bob_vec + _recoil_offset * recoil_vis_scale + Vector3(_sway_offset.x, _sway_offset.y, 0.0) * sway_bob_scale
+	var target_rot := _recoil_rot * recoil_vis_scale
 
 	# Equip / draw swing-up animation
 	if _draw_anim > 0.0:
