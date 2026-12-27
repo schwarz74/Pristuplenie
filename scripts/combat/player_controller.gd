@@ -18,6 +18,11 @@ var _all_combatants_ref: Array[Combatant] = []
 var _match_bridge: Node = null
 var _net_consume_progress: float = 0.0
 var _death_respawn_lockout: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _time_on_floor: float = 0.0
+var _was_on_floor: bool = true
+var bhop_streak: int = 0
+var horizontal_speed: float = 0.0
 var input_enabled: bool = true
 
 
@@ -135,11 +140,17 @@ func get_consumable_progress() -> float:
 func _on_spawned() -> void:
 	_pitch = 0.0
 	_spectate_target = null
+	_jump_buffer_timer = 0.0
+	_time_on_floor = 0.0
+	_was_on_floor = true
+	bhop_streak = 0
+	horizontal_speed = 0.0
 	if head != null:
 		head.position = Vector3(0.0, GameConfig.STAND_EYE_HEIGHT, 0.0)
 		head.rotation = Vector3.ZERO
 	if camera != null:
 		camera.current = true
+		camera.fov = 82.0
 		camera.rotation = Vector3.ZERO
 	if viewmodel != null:
 		viewmodel.visible = true
@@ -258,7 +269,7 @@ func _process_combatant(delta: float) -> void:
 		move_and_slide()
 		return
 
-	# Movement
+	# Movement (Counter-Strike / Source-style Ground Friction + Air-Strafe Bunnyhopping!)
 	is_crouching = Input.is_action_pressed("crouch")
 	var wants_sprint := Input.is_action_pressed("sprint") and not is_crouching and not is_consuming
 
@@ -272,26 +283,90 @@ func _process_combatant(delta: float) -> void:
 		base_speed = GameConfig.SPRINT_SPEED
 	base_speed *= get_move_speed_multiplier()
 
-	var accel := 14.0 if is_on_floor() else 4.2
-	velocity.x = lerpf(velocity.x, move_dir.x * base_speed, minf(1.0, delta * accel))
-	velocity.z = lerpf(velocity.z, move_dir.z * base_speed, minf(1.0, delta * accel))
+	# Buffer Jump presses slightly before touching the ground for crisp CS bhop timing
+	if Input.is_action_just_pressed("jump"):
+		_jump_buffer_timer = GameConfig.BHOP_JUMP_BUFFER
+	else:
+		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
 
-	if not is_on_floor():
+	var on_floor_now := is_on_floor()
+	var can_bhop := not is_consuming
+	var jump_held := Input.is_action_pressed("jump")
+
+	if on_floor_now:
+		if not _was_on_floor:
+			_time_on_floor = 0.0
+		else:
+			_time_on_floor += delta
+
+		var timed_jump := _jump_buffer_timer > 0.0
+		var auto_hop := can_bhop and jump_held and not is_crouching
+		var wants_jump := timed_jump or auto_hop
+
+		if wants_jump:
+			var cur_horiz := Vector3(velocity.x, 0.0, velocity.z)
+			var cur_spd := cur_horiz.length()
+			var chained_hop := can_bhop and _time_on_floor <= GameConfig.BHOP_LAND_GRACE and cur_spd >= GameConfig.WALK_SPEED * 0.72
+			if chained_hop:
+				# Skip ground friction completely and preserve/boost bhop momentum!
+				bhop_streak += 1
+				var boost := 0.35 if timed_jump else 0.15
+				var retain := 1.0 if timed_jump else 0.985
+				var target_spd := minf(GameConfig.BHOP_MAX_SPEED, cur_spd * retain + boost)
+				var vel_dir := cur_horiz / maxf(0.001, cur_spd)
+				velocity.x = vel_dir.x * target_spd
+				velocity.z = vel_dir.z * target_spd
+			else:
+				bhop_streak = 0
+				_accelerate_ground(move_dir, base_speed, GameConfig.GROUND_ACCEL, delta)
+			velocity.y = GameConfig.JUMP_VELOCITY
+			_jump_buffer_timer = 0.0
+			_time_on_floor = 0.0
+		else:
+			# Brief 50ms touchdown grace reduces friction so slightly late Space taps still carry bhop speed!
+			var cur_spd_g := Vector2(velocity.x, velocity.z).length()
+			var friction_mult := 0.22 if (can_bhop and _time_on_floor < 0.05 and cur_spd_g > GameConfig.WALK_SPEED * 0.90) else 1.0
+			_apply_ground_friction(delta * friction_mult)
+			_accelerate_ground(move_dir, base_speed, GameConfig.GROUND_ACCEL, delta)
+			if _time_on_floor > GameConfig.BHOP_LAND_GRACE + 0.06:
+				bhop_streak = 0
+	else:
+		_time_on_floor = 0.0
 		velocity.y -= GameConfig.GRAVITY * delta
-	elif Input.is_action_just_pressed("jump") and not is_crouching:
-		velocity.y = GameConfig.JUMP_VELOCITY
+		if can_bhop:
+			_accelerate_air(move_dir, base_speed, delta)
+		else:
+			_accelerate_ground(move_dir, base_speed, 3.5, delta)
 
+	# Cap max speed (normal cap during consumable use; generous bhop cap otherwise)
+	var max_allowed := base_speed if is_consuming else GameConfig.BHOP_MAX_SPEED
+	var h_vel := Vector3(velocity.x, 0.0, velocity.z)
+	var h_len := h_vel.length()
+	if h_len > max_allowed and (is_consuming or not on_floor_now or bhop_streak > 0):
+		var scale_f := max_allowed / h_len
+		velocity.x *= scale_f
+		velocity.z *= scale_f
+		h_len = max_allowed
+
+	_was_on_floor = on_floor_now
 	move_and_slide()
+	horizontal_speed = Vector2(velocity.x, velocity.z).length()
 
-	# Smooth eye height & subtle vodka drinking sway
+	# Smooth eye height, dynamic bhop FOV punch & subtle air-strafe roll
 	var target_eye := GameConfig.CROUCH_EYE_HEIGHT if is_crouching else GameConfig.STAND_EYE_HEIGHT
 	head.position.y = lerpf(head.position.y, target_eye, minf(1.0, delta * 12.0))
+
+	if camera != null:
+		var speed_excess := clampf((horizontal_speed - GameConfig.SPRINT_SPEED) / maxf(0.1, GameConfig.BHOP_MAX_SPEED - GameConfig.SPRINT_SPEED), 0.0, 1.0)
+		var target_fov := 82.0 + speed_excess * 10.0
+		camera.fov = lerpf(camera.fov, target_fov, minf(1.0, delta * 7.5))
 
 	if is_consuming and consuming_id == GameConfig.ConsumableId.VODKA:
 		_vodka_wobble += delta * 5.0
 		camera.rotation.z = sin(_vodka_wobble) * 0.045
 	else:
-		camera.rotation.z = lerpf(camera.rotation.z, 0.0, minf(1.0, delta * 8.0))
+		var strafe_tilt := (-input_vec.x * 0.028) if (not is_on_floor() and horizontal_speed > GameConfig.WALK_SPEED * 0.8) else 0.0
+		camera.rotation.z = lerpf(camera.rotation.z, strafe_tilt, minf(1.0, delta * 8.5))
 
 	# Firing (semi-auto on press, automatic on hold)
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -394,3 +469,44 @@ func get_spectate_name() -> String:
 	if _spectate_target != null and is_instance_valid(_spectate_target) and _spectate_target.is_alive:
 		return _spectate_target.display_name
 	return ""
+
+
+func _apply_ground_friction(delta: float) -> void:
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if speed < 0.001:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		return
+	var control := maxf(speed, GameConfig.GROUND_STOP_SPEED)
+	var drop := control * GameConfig.GROUND_FRICTION * delta
+	var new_speed := maxf(0.0, speed - drop) / speed
+	velocity.x *= new_speed
+	velocity.z *= new_speed
+
+
+func _accelerate_ground(wish_dir: Vector3, wish_speed: float, accel: float, delta: float) -> void:
+	if wish_dir.length_squared() < 0.0001:
+		return
+	var current_speed := Vector3(velocity.x, 0.0, velocity.z).dot(wish_dir)
+	var add_speed := wish_speed - current_speed
+	if add_speed <= 0.0:
+		return
+	var accel_speed := minf(accel * delta * wish_speed, add_speed)
+	velocity.x += wish_dir.x * accel_speed
+	velocity.z += wish_dir.z * accel_speed
+
+
+func _accelerate_air(wish_dir: Vector3, wish_speed: float, delta: float) -> void:
+	## Authentic Counter-Strike / Quake air-strafe projection:
+	## Projecting velocity onto wish_dir against a low speed cap lets perpendicular
+	## A/D strafing synchronized with smooth mouse turns continuously gain speed!
+	if wish_dir.length_squared() < 0.0001:
+		return
+	var capped_speed := minf(wish_speed, GameConfig.BHOP_AIR_SPEED_CAP)
+	var current_speed := Vector3(velocity.x, 0.0, velocity.z).dot(wish_dir)
+	var add_speed := capped_speed - current_speed
+	if add_speed <= 0.0:
+		return
+	var accel_speed := minf(GameConfig.BHOP_AIR_ACCEL * delta * wish_speed, add_speed)
+	velocity.x += wish_dir.x * accel_speed
+	velocity.z += wish_dir.z * accel_speed

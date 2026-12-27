@@ -25,6 +25,7 @@ var _ammo_label: Label
 var _slots_label: Label
 var _prompt_label: Label
 var _toast_label: Label
+var _speed_label: Label
 
 # Consumable progress widget
 var _consume_panel: PanelContainer
@@ -234,6 +235,23 @@ func _update_player_vitals() -> void:
 	_prompt_label.text = prompt
 	_prompt_label.visible = not prompt.is_empty()
 
+	# Counter-Strike style velocity & bhop streak readout
+	if _player.is_alive and not _match_over_visible and (_player.horizontal_speed > GameConfig.WALK_SPEED + 0.5 or _player.bhop_streak > 0):
+		_speed_label.visible = true
+		var spd := _player.horizontal_speed
+		if _player.bhop_streak > 0:
+			_speed_label.text = "VEL %04.1f m/s  [BHOP x%d]" % [spd, _player.bhop_streak]
+		else:
+			_speed_label.text = "VEL %04.1f m/s" % spd
+		if spd >= 13.5:
+			_speed_label.modulate = Color(0.45, 0.96, 1.0)
+		elif spd >= 10.5:
+			_speed_label.modulate = Color(1.0, 0.86, 0.36)
+		else:
+			_speed_label.modulate = Color(0.84, 0.88, 0.84, 0.82)
+	else:
+		_speed_label.visible = false
+
 	# Consumable usage progress bar
 	if _player.is_consuming:
 		var fire_key := GameState.get_action_bind_label("fire")
@@ -395,6 +413,19 @@ func _build_hud_layout() -> void:
 	_toast_label.modulate = Color(0.86, 0.94, 0.82)
 	_toast_label.visible = false
 	add_child(_toast_label)
+
+	# Retro PS2 Monospace Bhop Speedometer (bottom-center)
+	_speed_label = Label.new()
+	_speed_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_speed_label.offset_left = -180.0
+	_speed_label.offset_right = 180.0
+	_speed_label.offset_top = -54.0
+	_speed_label.offset_bottom = -26.0
+	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_label.add_theme_font_override("font", GameState.get_mono_font())
+	_speed_label.add_theme_font_size_override("font_size", 16)
+	_speed_label.visible = false
+	add_child(_speed_label)
 
 	# Consumable Progress Bar (center bottom)
 	_consume_panel = _make_panel()

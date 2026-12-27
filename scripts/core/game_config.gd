@@ -80,12 +80,20 @@ const VIDEO_RESOLUTIONS: Array[Vector2i] = [
 # Inventory cap: player holds at most ONE consumable (either Cigarette OR Vodka)
 const MAX_HELD_CONSUMABLES: int = 1
 
-# Movement tuning (quick-paced retro FPS feel)
+# Movement tuning (quick-paced retro FPS feel + Counter-Strike style bunnyhop)
 const WALK_SPEED: float = 6.8
 const SPRINT_SPEED: float = 9.2
 const CROUCH_SPEED: float = 3.8
-const JUMP_VELOCITY: float = 5.4
+const JUMP_VELOCITY: float = 5.6
 const GRAVITY: float = 16.0
+const GROUND_ACCEL: float = 11.5
+const GROUND_FRICTION: float = 5.8
+const GROUND_STOP_SPEED: float = 2.6
+const BHOP_AIR_ACCEL: float = 72.0
+const BHOP_AIR_SPEED_CAP: float = 1.65
+const BHOP_MAX_SPEED: float = 16.8
+const BHOP_JUMP_BUFFER: float = 0.12
+const BHOP_LAND_GRACE: float = 0.08
 const STAND_EYE_HEIGHT: float = 1.58
 const CROUCH_EYE_HEIGHT: float = 1.02
 
