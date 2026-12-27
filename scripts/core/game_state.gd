@@ -35,6 +35,7 @@ var ffa_respawn_time: float = GameConfig.FFA_RESPAWN_TIME
 var tdm_round_duration: float = GameConfig.TDM_ROUND_DURATION
 var tdm_rounds_to_win: int = GameConfig.TDM_ROUNDS_TO_WIN
 var fill_empty_slots_with_bots: bool = true
+var bot_difficulty: GameConfig.BotDifficulty = GameConfig.DEFAULT_BOT_DIFFICULTY
 
 # Data registries (populated once in _ready)
 var weapons: Dictionary = {}       # GameConfig.WeaponId -> WeaponData
@@ -162,6 +163,7 @@ func reset_gameplay_defaults() -> void:
 	tdm_round_duration = GameConfig.TDM_ROUND_DURATION
 	tdm_rounds_to_win = GameConfig.TDM_ROUNDS_TO_WIN
 	fill_empty_slots_with_bots = true
+	bot_difficulty = GameConfig.DEFAULT_BOT_DIFFICULTY
 
 
 func serialize_match_settings() -> Dictionary:
@@ -179,6 +181,7 @@ func serialize_match_settings() -> Dictionary:
 		"tdm_round_duration": tdm_round_duration,
 		"tdm_rounds_to_win": tdm_rounds_to_win,
 		"fill_bots": fill_empty_slots_with_bots,
+		"bot_difficulty": int(bot_difficulty),
 	}
 
 
@@ -196,6 +199,8 @@ func apply_match_settings(data: Dictionary) -> void:
 	tdm_round_duration = float(data.get("tdm_round_duration", GameConfig.TDM_ROUND_DURATION))
 	tdm_rounds_to_win = int(data.get("tdm_rounds_to_win", GameConfig.TDM_ROUNDS_TO_WIN))
 	fill_empty_slots_with_bots = bool(data.get("fill_bots", true))
+	var raw_diff := clampi(int(data.get("bot_difficulty", int(GameConfig.DEFAULT_BOT_DIFFICULTY))), 0, 1)
+	bot_difficulty = raw_diff as GameConfig.BotDifficulty
 
 
 # ============================================================================

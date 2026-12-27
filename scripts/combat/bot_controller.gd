@@ -70,6 +70,8 @@ var _last_threat_dir: Vector3 = Vector3.FORWARD
 
 # Timers, movement & stuck recovery
 var _think_timer: float = 0.0
+var _shot_reaction_timer: float = 0.0
+var _easy_shot_pace_timer: float = 0.0
 var _strafe_dir: float = 1.0
 var _strafe_timer: float = 0.0
 var _stuck_check_timer: float = 0.0
@@ -78,12 +80,23 @@ var _stuck_strikes: int = 0
 var _aim_error_rad: float = 0.052
 
 
+func _is_easy_ai() -> bool:
+	return GameState.bot_difficulty == GameConfig.BotDifficulty.EASY
+
+
+func _arm_easy_reaction_delay(is_melee: bool = false) -> void:
+	if not _is_easy_ai():
+		return
+	var delay := randf_range(0.24, 0.42) if is_melee else randf_range(0.38, 0.68)
+	_shot_reaction_timer = maxf(_shot_reaction_timer, delay)
+
+
 func configure_ai(map_node: Node, combatants: Array[Combatant], pickups: Array[PickupItem]) -> void:
 	_map_ref = map_node
 	_all_combatants_ref = combatants
 	_all_pickups_ref = pickups
-	_aim_error_rad = randf_range(0.038, 0.072)
-	_scan_speed = randf_range(1.35, 2.05)
+	_aim_error_rad = randf_range(0.088, 0.135) if _is_easy_ai() else randf_range(0.038, 0.072)
+	_scan_speed = randf_range(1.15, 1.75) if _is_easy_ai() else randf_range(1.35, 2.05)
 
 	# Listen for enemy gunfire whizzing near this bot so it reacts & takes cover when shot at
 	for other: Combatant in _all_combatants_ref:
@@ -110,6 +123,8 @@ func _on_spawned() -> void:
 	_head_look_yaw = 0.0
 	_scan_phase = randf_range(0.0, TAU)
 	_think_timer = randf_range(0.05, 0.20)
+	_shot_reaction_timer = 0.0
+	_easy_shot_pace_timer = 0.0
 	_strafe_timer = randf_range(0.4, 1.0)
 	_stuck_check_timer = 0.0
 	_stuck_check_pos = global_position
@@ -163,12 +178,14 @@ func _register_incoming_fire(source_pos: Vector3, was_hit: bool) -> void:
 func _process_combatant(delta: float) -> void:
 	_elapsed_time += delta
 	_think_timer -= delta
+	_shot_reaction_timer = maxf(0.0, _shot_reaction_timer - delta)
+	_easy_shot_pace_timer = maxf(0.0, _easy_shot_pace_timer - delta)
 	_strafe_timer -= delta
 	_cover_search_cooldown = maxf(0.0, _cover_search_cooldown - delta)
 	_under_fire_timer = maxf(0.0, _under_fire_timer - delta)
 
 	if _think_timer <= 0.0:
-		_think_timer = randf_range(0.14, 0.24)
+		_think_timer = randf_range(0.24, 0.38) if _is_easy_ai() else randf_range(0.14, 0.24)
 		_evaluate_state()
 
 	var move_dir := Vector3.ZERO
@@ -330,11 +347,14 @@ func _evaluate_state() -> void:
 
 		# Actively pursue any visible enemy with melee!
 		if seen_enemy != null:
+			var melee_new := (_state != AIState.MELEE_CHASE or _target_enemy != seen_enemy)
 			_target_enemy = seen_enemy
 			_target_aim_point = seen_enemy_pt
 			_target_pickup = null
 			_cover_phase = CoverPhase.NONE
 			_state = AIState.MELEE_CHASE
+			if melee_new:
+				_arm_easy_reaction_delay(true)
 			return
 
 		# Pursue visible Cigarettes or Vodka if health is low
@@ -370,6 +390,7 @@ func _evaluate_state() -> void:
 		_peek_lost_sight_timer = 0.0
 		if _state != AIState.COMBAT or enemy_changed:
 			_state = AIState.COMBAT
+			_arm_easy_reaction_delay(false)
 			if _cover_phase == CoverPhase.NONE or enemy_changed:
 				var w_data := get_active_weapon_data()
 				_ensure_cover_spot(seen_enemy.global_position, true, w_data.bot_preferred_range)
@@ -516,9 +537,10 @@ func _tick_melee_chase_state(delta: float) -> Dictionary:
 	var w_data := get_active_weapon_data()
 	var eye := get_eye_position()
 	var aim_vec := _target_aim_point - eye
-	if aim_vec.length() <= w_data.max_range * 0.98 or dist <= w_data.max_range * 0.92:
+	if (aim_vec.length() <= w_data.max_range * 0.98 or dist <= w_data.max_range * 0.92) and _shot_reaction_timer <= 0.0 and _easy_shot_pace_timer <= 0.0:
 		var aim_dir := aim_vec.normalized()
-		try_fire(eye, aim_dir)
+		if try_fire(eye, aim_dir) and _is_easy_ai():
+			_easy_shot_pace_timer = randf_range(0.18, 0.34)
 
 	return result
 
@@ -620,6 +642,7 @@ func _tick_ranged_combat_state(delta: float) -> Dictionary:
 					_cover_phase = CoverPhase.PEEKING
 					_cover_timer = _get_burst_duration(w_data)
 					_peek_lost_sight_timer = 0.0
+					_arm_easy_reaction_delay(false)
 				else:
 					# Pure defensive cover with no peek -> re-evaluate
 					_cover_phase = CoverPhase.NONE
@@ -800,6 +823,8 @@ func _get_burst_duration(w_data: WeaponData) -> float:
 
 
 func _fire_at_aim_point(target_pt: Vector3, error_mult: float) -> void:
+	if _shot_reaction_timer > 0.0 or _easy_shot_pace_timer > 0.0:
+		return
 	var aim_origin := get_eye_position()
 	var aim_dir := (target_pt - aim_origin).normalized()
 	var err := _aim_error_rad * error_mult
@@ -808,7 +833,9 @@ func _fire_at_aim_point(target_pt: Vector3, error_mult: float) -> void:
 		randf_range(-err * 0.65, err * 0.65),
 		randf_range(-err, err)
 	)).normalized()
-	try_fire(aim_origin, aim_dir)
+	if try_fire(aim_origin, aim_dir) and _is_easy_ai():
+		var w_data := get_active_weapon_data()
+		_easy_shot_pace_timer = randf_range(0.08, 0.16) if w_data.is_automatic else randf_range(0.20, 0.38)
 
 
 # ============================================================================

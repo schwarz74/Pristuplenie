@@ -29,6 +29,11 @@ enum ConsumableId {
 	VODKA,
 }
 
+enum BotDifficulty {
+	EASY,
+	NORMAL,
+}
+
 # Physics collision layers (bitmasks)
 const LAYER_WORLD: int = 1 << 0       # Layer 1: Walls, floors, props
 const LAYER_COMBATANT: int = 1 << 1   # Layer 2: Player & Bot CharacterBody3D
@@ -53,6 +58,7 @@ const WEAPON_RESPAWN_BASE: float = 28.0       # ~22s - 34s
 const CONSUMABLE_RESPAWN_BASE: float = 34.0   # ~27s - 41s
 const PICKUP_SPAWN_DENSITY: float = 0.70      # 70% of map points start active
 const AMMO_MULTIPLIER: float = 1.0
+const DEFAULT_BOT_DIFFICULTY: BotDifficulty = BotDifficulty.NORMAL
 
 enum DisplayMode {
 	WINDOWED,
@@ -132,3 +138,10 @@ static func mode_display_name(mode: GameMode) -> String:
 			return "TEAM DEATHMATCH"
 		_:
 			return "UNKNOWN"
+
+static func bot_difficulty_display_name(diff: BotDifficulty) -> String:
+	match diff:
+		BotDifficulty.EASY:
+			return "EASY"
+		_:
+			return "NORMAL"

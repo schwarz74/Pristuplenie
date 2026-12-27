@@ -56,6 +56,7 @@ var _lan_name_input: LineEdit
 var _mode_option: OptionButton
 var _team_row: HBoxContainer
 var _team_option: OptionButton
+var _sp_bot_diff_option: OptionButton
 var _mode_desc: Label
 var _map_buttons: Dictionary = {}
 var _map_detail_title: Label
@@ -753,6 +754,23 @@ func _build_singleplayer_screen() -> Control:
 	)
 	_team_row.add_child(_team_option)
 
+	var diff_row := HBoxContainer.new()
+	lv.add_child(diff_row)
+	var diff_lbl := Label.new()
+	diff_lbl.text = "AI Level:"
+	diff_lbl.custom_minimum_size = Vector2(82.0, 0.0)
+	diff_row.add_child(diff_lbl)
+	_sp_bot_diff_option = OptionButton.new()
+	_sp_bot_diff_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sp_bot_diff_option.add_item("Easy (Slower Reaction)", GameConfig.BotDifficulty.EASY)
+	_sp_bot_diff_option.add_item("Normal (Standard AI)", GameConfig.BotDifficulty.NORMAL)
+	_sp_bot_diff_option.selected = int(GameState.bot_difficulty)
+	_sp_bot_diff_option.item_selected.connect(func(idx: int) -> void:
+		GameState.bot_difficulty = _sp_bot_diff_option.get_item_id(idx) as GameConfig.BotDifficulty
+		_on_gameplay_setting_changed()
+	)
+	diff_row.add_child(_sp_bot_diff_option)
+
 	lv.add_child(HSeparator.new())
 
 	_settings_summary_lbl = Label.new()
@@ -1085,6 +1103,25 @@ func _build_gameplay_settings_screen() -> Control:
 	)
 	grid.add_child(bots_check)
 	_gameplay_controls["fill_bots"] = bots_check
+
+	var diff_box := VBoxContainer.new()
+	diff_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	diff_box.add_theme_constant_override("separation", 4)
+	grid.add_child(diff_box)
+	var gp_diff_lbl := Label.new()
+	gp_diff_lbl.text = "AI Bot Difficulty"
+	gp_diff_lbl.add_theme_font_size_override("font_size", 13)
+	diff_box.add_child(gp_diff_lbl)
+	var gp_diff_opt := OptionButton.new()
+	gp_diff_opt.add_item("Easy (Reaction Delay + Wider Spread)", GameConfig.BotDifficulty.EASY)
+	gp_diff_opt.add_item("Normal (Standard AI)", GameConfig.BotDifficulty.NORMAL)
+	gp_diff_opt.selected = int(GameState.bot_difficulty)
+	gp_diff_opt.item_selected.connect(func(idx: int) -> void:
+		GameState.bot_difficulty = gp_diff_opt.get_item_id(idx) as GameConfig.BotDifficulty
+		_on_gameplay_setting_changed()
+	)
+	diff_box.add_child(gp_diff_opt)
+	_gameplay_controls["bot_difficulty"] = gp_diff_opt
 
 	return shell["root"]
 
@@ -1500,7 +1537,8 @@ func _update_home_dossier() -> void:
 	if _quick_op_lbl != null:
 		var map_info := GameState.get_map_info(GameState.selected_map_id)
 		var mode_str := "FFA" if GameState.selected_mode == GameConfig.GameMode.FREE_FOR_ALL else "TDM"
-		_quick_op_lbl.text = "NEXT OP: %s  //  %s" % [str(map_info["name"]).to_upper(), mode_str]
+		var ai_str := GameConfig.bot_difficulty_display_name(GameState.bot_difficulty)
+		_quick_op_lbl.text = "NEXT OP: %s // %s // AI: %s" % [str(map_info["name"]).to_upper(), mode_str, ai_str]
 
 
 func _on_callsign_edited(new_text: String) -> void:
@@ -1531,13 +1569,18 @@ func _sync_singleplayer_ui() -> void:
 	var map_info := GameState.get_map_info(GameState.selected_map_id)
 	_map_detail_title.text = "%s  [%s]" % [map_info["name"], map_info["size_tag"]]
 	_map_detail_desc.text = map_info["subtitle"]
-	_settings_summary_lbl.text = "Rules: %d Players | %d HP | Pickup Rate %.0f%% | Wpn %.0fs | Med %.0fs" % [
+	_settings_summary_lbl.text = "Rules: %d Players | AI: %s | %d HP | Pickups %.0f%% | Wpn %.0fs | Med %.0fs" % [
 		GameState.max_players,
+		GameConfig.bot_difficulty_display_name(GameState.bot_difficulty),
 		int(GameState.starting_health),
 		GameState.pickup_spawn_density * 100.0,
 		GameState.weapon_respawn_time,
 		GameState.consumable_respawn_time,
 	]
+	if _sp_bot_diff_option != null:
+		_sp_bot_diff_option.selected = int(GameState.bot_difficulty)
+	if _gameplay_controls.has("bot_difficulty"):
+		(_gameplay_controls["bot_difficulty"] as OptionButton).selected = int(GameState.bot_difficulty)
 	_update_home_dossier()
 
 
@@ -1592,6 +1635,8 @@ func _on_reset_gameplay_settings() -> void:
 	(_gameplay_controls["tdm_dur"] as HSlider).value = GameState.tdm_round_duration
 	(_gameplay_controls["tdm_rounds"] as HSlider).value = float(GameState.tdm_rounds_to_win)
 	(_gameplay_controls["fill_bots"] as CheckButton).button_pressed = GameState.fill_empty_slots_with_bots
+	if _gameplay_controls.has("bot_difficulty"):
+		(_gameplay_controls["bot_difficulty"] as OptionButton).selected = int(GameState.bot_difficulty)
 	_on_gameplay_setting_changed()
 
 
