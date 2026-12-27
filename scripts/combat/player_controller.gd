@@ -88,6 +88,7 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 
 	var prev_wpn := get_active_weapon_id()
 	var prev_cons := is_consuming
+	var prev_reloading := is_reloading
 	has_primary = bool(state["has_pri"])
 	primary_weapon_id = int(state["pri_wpn"]) as GameConfig.WeaponId
 	primary_mag_ammo = int(state["mag"])
@@ -100,6 +101,9 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 	consuming_id = int(state["cons_id"]) as GameConfig.ConsumableId
 	_net_consume_progress = float(state["cons_prog"])
 
+	if is_reloading and not prev_reloading and alive_flag:
+		AudioSynth.play_2d(AudioSynth.get_reload_sound_key(primary_weapon_id), -2.0, 0.03)
+
 	if viewmodel != null:
 		viewmodel.set_reloading(is_reloading)
 		if is_consuming and not prev_cons:
@@ -110,6 +114,7 @@ func apply_authoritative_self_snapshot(state: Dictionary) -> void:
 	if alive_flag != is_alive:
 		if not alive_flag:
 			is_alive = false
+			AudioSynth.play_2d(AudioSynth.get_random_death_sound_key(), -1.0, 0.04)
 			collision_layer = 0
 			if collision_shape != null:
 				collision_shape.disabled = true
@@ -239,6 +244,7 @@ func _physics_process(delta: float) -> void:
 				_finish_reload()
 		if is_consuming:
 			_tick_consumable(delta)
+		_tick_faction_shout(delta)
 	_process_combatant(delta)
 	_update_crouch_collider(delta)
 

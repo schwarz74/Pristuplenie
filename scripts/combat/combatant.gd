@@ -8,8 +8,11 @@ signal died(victim: Combatant, killer: Combatant, weapon_name: String, is_headsh
 signal damaged(victim: Combatant, attacker: Combatant, amount: float, is_headshot: bool)
 signal hit_confirmed(target: Combatant, is_headshot: bool, is_kill: bool)
 signal shot_visualized(shooter: Combatant, weapon_id: GameConfig.WeaponId, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray)
+signal shouted(combatant: Combatant, sound_key: String, phrase_text: String)
 signal inventory_changed()
 signal status_message(msg: String)
+
+static var _last_global_shout_sec: float = -10.0
 
 var combatant_id: int = 0
 var owner_peer_id: int = 0   # 0 for AI bots, >= 1 for human peers (1 = host)
@@ -49,8 +52,9 @@ var consume_timer: float = 0.0
 var consume_duration: float = 0.0
 var _consume_sound_timer: float = 0.0
 
-# Movement state
+# Movement & voice shout state
 var is_crouching: bool = false
+var _shout_timer: float = 12.0
 
 const STAND_CAPSULE_HEIGHT: float = 1.78
 const CROUCH_CAPSULE_HEIGHT: float = 1.24
@@ -118,6 +122,7 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	has_consumable = false
 	is_consuming = false
 	consume_timer = 0.0
+	_shout_timer = randf_range(5.0, 18.0)
 
 	collision_layer = GameConfig.LAYER_COMBATANT
 	if collision_shape != null:
@@ -153,6 +158,7 @@ func _physics_process(delta: float) -> void:
 	if is_consuming:
 		_tick_consumable(delta)
 
+	_tick_faction_shout(delta)
 	_process_combatant(delta)
 	_update_crouch_collider(delta)
 
@@ -173,6 +179,43 @@ func _update_crouch_collider(delta: float) -> void:
 
 func _process_combatant(_delta: float) -> void:
 	pass
+
+
+func _tick_faction_shout(delta: float) -> void:
+	if not is_alive or not NetworkManager.is_host():
+		return
+	_shout_timer -= delta
+	if _shout_timer > 0.0:
+		return
+	_shout_timer = randf_range(11.0, 23.0)
+	try_faction_shout()
+
+
+func try_faction_shout(force: bool = false) -> bool:
+	if not is_alive:
+		return false
+	var now_sec := float(Time.get_ticks_msec()) * 0.001
+	if not force and (now_sec - _last_global_shout_sec) < 2.2:
+		return false
+	_last_global_shout_sec = now_sec
+	var shout := AudioSynth.get_random_faction_shout(team)
+	var key := str(shout["key"])
+	var txt := str(shout["text"])
+	play_shout_fx(key, txt)
+	shouted.emit(self, key, txt)
+	return true
+
+
+func play_shout_fx(sound_key: String, phrase_text: String) -> void:
+	if not is_alive:
+		return
+	if is_human:
+		AudioSynth.play_2d(sound_key, -2.5, 0.04)
+		status_message.emit("\"%s\"" % phrase_text)
+	else:
+		AudioSynth.play_3d(sound_key, get_eye_position(), -1.5, 44.0, 0.06)
+		if visuals != null:
+			visuals.show_shout_callout(phrase_text, GameConfig.team_color(team))
 
 
 # ============================================================================
@@ -292,8 +335,11 @@ func start_reload() -> void:
 		return
 	is_reloading = true
 	reload_timer = w_data.reload_time
+	var rel_key := AudioSynth.get_reload_sound_key(primary_weapon_id)
 	if is_human:
-		AudioSynth.play_2d("reload", -4.0)
+		AudioSynth.play_2d(rel_key, -2.0, 0.03)
+	else:
+		AudioSynth.play_3d(rel_key, get_eye_position(), -3.0, 24.0, 0.04)
 	_on_reload_state_changed(true)
 	inventory_changed.emit()
 
@@ -472,6 +518,17 @@ func try_fire(aim_origin: Vector3, aim_dir: Vector3) -> bool:
 				_on_weapon_visual_changed()
 				if is_human:
 					status_message.emit("%s empty - back to %s" % [w_data.short_name, GameState.get_weapon(melee_weapon_id).display_name])
+		elif w_data.id == GameConfig.WeaponId.MOSIN and not is_human:
+			# Play 3D Mosin bolt rechamber click for bots/remote shooters
+			var bolt_pos := get_eye_position()
+			var tree := get_tree()
+			if tree != null:
+				tree.create_timer(0.24).timeout.connect(func() -> void:
+					if is_instance_valid(self) and is_alive:
+						AudioSynth.play_3d("mosin_bolt", global_position + Vector3(0.0, 1.4, 0.0), -3.5, 28.0, 0.04)
+					else:
+						AudioSynth.play_3d("mosin_bolt", bolt_pos, -6.0, 18.0, 0.04)
+				)
 
 	inventory_changed.emit()
 	return true
@@ -601,6 +658,11 @@ func _die(killer: Combatant, weapon_name: String, is_headshot: bool) -> void:
 	is_reloading = false
 	is_consuming = false
 	deaths += 1
+	var death_key := AudioSynth.get_random_death_sound_key()
+	if is_human:
+		AudioSynth.play_2d(death_key, -1.0, 0.04)
+	else:
+		AudioSynth.play_3d(death_key, get_eye_position(), -1.0, 38.0, 0.06)
 	collision_layer = 0
 	if collision_shape != null:
 		collision_shape.disabled = true

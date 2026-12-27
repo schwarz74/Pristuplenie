@@ -220,6 +220,7 @@ func _spawn_lobby_combatants() -> void:
 		if NetworkManager.is_host():
 			c.died.connect(_on_combatant_died)
 			c.shot_visualized.connect(_on_combatant_shot_visualized)
+			c.shouted.connect(_on_combatant_shouted)
 			if c.owner_peer_id > 1:
 				c.hit_confirmed.connect(_on_remote_peer_hit_confirmed.bind(c.owner_peer_id))
 				c.status_message.connect(_on_remote_peer_status_msg.bind(c.owner_peer_id))
@@ -327,6 +328,8 @@ func _process(delta: float) -> void:
 func _on_combatant_died(victim: Combatant, killer: Combatant, weapon_name: String, is_headshot: bool) -> void:
 	if killer != null and killer != victim and killer.is_enemy_of(victim):
 		killer.kills += 1
+		if randf() < 0.42:
+			killer.try_faction_shout()
 
 	var killer_name := killer.display_name if killer != null else "Environment"
 	var killer_color := GameConfig.team_color(killer.team) if killer != null else Color.WHITE
@@ -606,6 +609,17 @@ func _rpc_shot_fx(shooter_id: int, weapon_id_int: int, start_pos: Vector3, hit_p
 func _on_combatant_shot_visualized(shooter: Combatant, weapon_id: GameConfig.WeaponId, start_pos: Vector3, hit_positions: PackedVector3Array, flesh_flags: PackedByteArray) -> void:
 	if NetworkManager.is_online() and NetworkManager.is_host():
 		_rpc_shot_fx.rpc(shooter.combatant_id, int(weapon_id), start_pos, hit_positions, flesh_flags)
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_faction_shout(cid: int, sound_key: String, phrase_text: String) -> void:
+	if cid >= 0 and cid < combatants.size():
+		combatants[cid].play_shout_fx(sound_key, phrase_text)
+
+
+func _on_combatant_shouted(combatant: Combatant, sound_key: String, phrase_text: String) -> void:
+	if NetworkManager.is_online() and NetworkManager.is_host():
+		_rpc_faction_shout.rpc(combatant.combatant_id, sound_key, phrase_text)
 
 
 func _on_pickup_state_changed(idx: int, available: bool, item_id: int) -> void:

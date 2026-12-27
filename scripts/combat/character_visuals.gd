@@ -22,6 +22,8 @@ var _right_elbow: Node3D
 var _hand_mount: Node3D
 var _held_mesh: Node3D
 var _nametag: Label3D
+var _shout_label: Label3D
+var _shout_timer: float = 0.0
 
 var _walk_cycle: float = 0.0
 var _hit_flash_timer: float = 0.0
@@ -174,6 +176,17 @@ func build(team: GameConfig.Team, variant_idx: int, display_name: String, show_n
 		_nametag.outline_size = 6
 		_nametag.modulate = GameConfig.team_color(team)
 		add_child(_nametag)
+
+		_shout_label = Label3D.new()
+		_shout_label.text = ""
+		_shout_label.position = Vector3(0.0, 2.30, 0.0)
+		_shout_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_shout_label.font = GameState.get_mono_font()
+		_shout_label.font_size = 22
+		_shout_label.pixel_size = 0.0072
+		_shout_label.outline_size = 6
+		_shout_label.visible = false
+		add_child(_shout_label)
 
 
 	# Apply natural standing ready pose immediately (important for static Menu showcase models)
@@ -764,6 +777,15 @@ func set_nametag_visible(is_visible: bool) -> void:
 		_nametag.visible = is_visible
 
 
+func show_shout_callout(phrase: String, team_col: Color) -> void:
+	if _shout_label == null or _is_dead:
+		return
+	_shout_label.text = "\"%s\"" % phrase
+	_shout_label.modulate = team_col.lightened(0.35)
+	_shout_label.visible = true
+	_shout_timer = 2.2
+
+
 func set_head_look_yaw(yaw_rad: float) -> void:
 	_target_head_yaw = clampf(yaw_rad, -0.75, 0.75)
 
@@ -782,6 +804,9 @@ func set_dead_pose(dead: bool) -> void:
 		_body_pivot.position = Vector3(0.0, 0.16, 0.0)
 		if _nametag != null:
 			_nametag.visible = false
+		if _shout_label != null:
+			_shout_label.visible = false
+			_shout_timer = 0.0
 	else:
 		_body_pivot.rotation = Vector3.ZERO
 		_body_pivot.position = Vector3.ZERO
@@ -794,6 +819,14 @@ func update_animation(delta: float, horiz_speed: float, is_crouching: bool) -> v
 		_hit_flash_timer -= delta
 		if _hit_flash_timer <= 0.0:
 			_apply_hit_tint(false)
+
+	if _shout_timer > 0.0:
+		_shout_timer -= delta
+		if _shout_label != null and is_instance_valid(_shout_label):
+			if _shout_timer <= 0.0:
+				_shout_label.visible = false
+			elif _shout_timer < 0.5:
+				_shout_label.modulate.a = clampf(_shout_timer / 0.5, 0.0, 1.0)
 
 	if _is_dead or _body_pivot == null:
 		return

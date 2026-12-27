@@ -48,12 +48,20 @@ func apply_snapshot(state: Dictionary) -> void:
 
 	if alive_flag != is_alive:
 		is_alive = alive_flag
+		if not is_alive:
+			AudioSynth.play_3d(AudioSynth.get_random_death_sound_key(), get_eye_position(), -1.0, 38.0, 0.06)
 		collision_layer = GameConfig.LAYER_COMBATANT if is_alive else 0
 		if collision_shape != null:
 			collision_shape.disabled = not is_alive
 		if visuals != null:
 			visuals.visible = true
 			visuals.set_dead_pose(not is_alive)
+
+	var was_reloading := is_reloading
+	is_reloading = bool(state["reload"])
+	primary_weapon_id = int(state["pri_wpn"]) as GameConfig.WeaponId
+	if is_reloading and not was_reloading and is_alive:
+		AudioSynth.play_3d(AudioSynth.get_reload_sound_key(primary_weapon_id), get_eye_position(), -3.0, 24.0, 0.04)
 
 	var active_wpn := int(state["wpn"])
 	var consuming_flag := bool(state["consuming"])
