@@ -233,6 +233,114 @@ func _process_combatant(_delta: float) -> void:
 	pass
 
 
+func move_and_slide_with_step_up(delta: float) -> float:
+	## Runs move_and_slide() and smoothly steps up onto tiny ledges (<= GameConfig.MAX_STEP_HEIGHT)
+	## instead of hitting them and stopping. Returns the vertical step-up rise (0.0 if no step occurred).
+	var pre_pos := global_position
+	var pre_vel := velocity
+	var was_on_floor := is_on_floor()
+
+	move_and_slide()
+
+	if not was_on_floor or pre_vel.y > 0.1:
+		return 0.0
+
+	var horiz_vel := Vector3(pre_vel.x, 0.0, pre_vel.z)
+	var horiz_speed := horiz_vel.length()
+	if horiz_speed < 0.15:
+		return 0.0
+
+	# Only attempt step-up when a non-combatant surface steeper than a walkable floor blocked us
+	var hit_world_ledge := false
+	for i in range(get_slide_collision_count()):
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var collider := col.get_collider()
+		if collider is Combatant:
+			continue
+		if col.get_normal().y < 0.72:
+			hit_world_ledge = true
+			break
+	if not hit_world_ledge:
+		return 0.0
+
+	var horiz_dir := horiz_vel / horiz_speed
+	var slide_progress := Vector3(global_position.x - pre_pos.x, 0.0, global_position.z - pre_pos.z).dot(horiz_dir)
+	var step_h := GameConfig.MAX_STEP_HEIGHT
+
+	# 1. Test upward clearance from pre_pos up to MAX_STEP_HEIGHT
+	var up_params := PhysicsTestMotionParameters3D.new()
+	up_params.from = Transform3D(global_transform.basis, pre_pos)
+	up_params.motion = Vector3(0.0, step_h, 0.0)
+	up_params.margin = safe_margin
+	var up_result := PhysicsTestMotionResult3D.new()
+	var up_hit := PhysicsServer3D.body_test_motion(get_rid(), up_params, up_result)
+	var up_dist := up_result.get_travel().y if up_hit else step_h
+	if up_dist < 0.02:
+		return 0.0
+
+	var lifted_pos := pre_pos + Vector3(0.0, up_dist, 0.0)
+
+	# 2. Test horizontal motion forward at the lifted height
+	var probe_dist := maxf(horiz_speed * delta, 0.12)
+	var fwd_params := PhysicsTestMotionParameters3D.new()
+	fwd_params.from = Transform3D(global_transform.basis, lifted_pos)
+	fwd_params.motion = horiz_dir * probe_dist
+	fwd_params.margin = safe_margin
+	var fwd_result := PhysicsTestMotionResult3D.new()
+	var fwd_hit := PhysicsServer3D.body_test_motion(get_rid(), fwd_params, fwd_result)
+	var fwd_travel := fwd_result.get_travel() if fwd_hit else (horiz_dir * probe_dist)
+	var stepped_progress := Vector3(fwd_travel.x, 0.0, fwd_travel.z).dot(horiz_dir)
+	if stepped_progress <= maxf(0.015, slide_progress + 0.005):
+		return 0.0
+
+	var over_ledge_pos := lifted_pos + Vector3(fwd_travel.x, 0.0, fwd_travel.z)
+
+	# 3. Snap straight down from over_ledge_pos to find the exact top of the ledge
+	var down_params := PhysicsTestMotionParameters3D.new()
+	down_params.from = Transform3D(global_transform.basis, over_ledge_pos)
+	down_params.motion = Vector3(0.0, -(up_dist + 0.08), 0.0)
+	down_params.margin = safe_margin
+	var down_result := PhysicsTestMotionResult3D.new()
+	if not PhysicsServer3D.body_test_motion(get_rid(), down_params, down_result):
+		return 0.0
+
+	if down_result.get_collider() is Combatant:
+		return 0.0
+
+	# Verify the ledge top is genuinely walkable (a capsule touching a sharp curb edge has a curved normal)
+	var ledge_walkable := down_result.get_collision_normal().y >= 0.72
+	if not ledge_walkable and down_result.get_collision_normal().y >= 0.45:
+		var edge_pt := down_result.get_collision_point()
+		var space := get_world_3d().direct_space_state
+		var top_q := PhysicsRayQueryParameters3D.create(
+			edge_pt + horiz_dir * 0.05 + Vector3(0.0, 0.10, 0.0),
+			edge_pt + horiz_dir * 0.05 + Vector3(0.0, -0.15, 0.0),
+			GameConfig.LAYER_WORLD,
+			[get_rid()]
+		)
+		var top_hit := space.intersect_ray(top_q)
+		if not top_hit.is_empty() and (top_hit["normal"] as Vector3).y >= 0.72:
+			var top_y := (top_hit["position"] as Vector3).y
+			if (top_y - pre_pos.y) <= step_h + 0.02:
+				ledge_walkable = true
+	if not ledge_walkable:
+		return 0.0
+
+	var final_pos := over_ledge_pos + down_result.get_travel()
+	var rise := final_pos.y - pre_pos.y
+	if rise <= 0.01 or rise > step_h + 0.02:
+		return 0.0
+
+	# Commit step-up position, settle floor state, and preserve horizontal momentum
+	global_position = final_pos
+	velocity = Vector3(0.0, -0.05, 0.0)
+	move_and_slide()
+	velocity = Vector3(pre_vel.x, 0.0, pre_vel.z)
+	return rise
+
+
 func _tick_faction_shout(delta: float) -> void:
 	if not is_alive or not NetworkManager.is_host():
 		return

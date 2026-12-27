@@ -96,6 +96,7 @@ const BHOP_JUMP_BUFFER: float = 0.12
 const BHOP_LAND_GRACE: float = 0.08
 const STAND_EYE_HEIGHT: float = 1.58
 const CROUCH_EYE_HEIGHT: float = 1.02
+const MAX_STEP_HEIGHT: float = 0.36
 
 # Authentic Russian nicknames for bots
 const GOPNIK_NAMES: Array[String] = [

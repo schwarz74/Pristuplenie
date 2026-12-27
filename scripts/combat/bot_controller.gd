@@ -270,7 +270,7 @@ func _process_combatant(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, move_dir.z * speed, minf(1.0, delta * accel))
 	if not is_on_floor():
 		velocity.y -= GameConfig.GRAVITY * delta
-	move_and_slide()
+	move_and_slide_with_step_up(delta)
 
 	# Rolling-window stuck detection (catches both stalling and walking in place)
 	_update_stuck_recovery(delta, move_dir)

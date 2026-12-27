@@ -374,7 +374,10 @@ func _process_combatant(delta: float) -> void:
 		h_len = max_allowed
 
 	_was_on_floor = on_floor_now
-	move_and_slide()
+	var step_rise := move_and_slide_with_step_up(delta)
+	if step_rise > 0.0 and head != null:
+		# Offset camera down by the step rise so the existing eye-height lerp glides smoothly up!
+		head.position.y = maxf(0.45, head.position.y - step_rise)
 	horizontal_speed = Vector2(velocity.x, velocity.z).length()
 
 	# Smooth eye height, Zoom In / ADS FOV + dynamic bhop FOV punch & subtle air-strafe roll
