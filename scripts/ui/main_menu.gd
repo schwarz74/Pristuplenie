@@ -20,9 +20,9 @@ enum Screen {
 }
 
 const DISPATCH_LINES: Array[String] = [
-	"DISPATCH // 8 SOVIET SECTORS ACTIVE — DVOR TO RED SQUARE",
+	"DISPATCH // 9 SECTORS ACTIVE — DVOR TO MEGACORP TOWER",
 	"INTEL // NO HEALTH REGEN — SCAVENGE CIGARETTES & VODKA",
-	"INTEL // CHECK THE METRO TUNNELS & 3-FLOOR BASSEYN",
+	"INTEL // CHECK THE 4X LIMINAL OFFICE & 3-FLOOR BASSEYN",
 	"ALERT // MILITSIYA PATROLS REPORTED NEAR KHRUSHCHEVKA",
 	"NOTICE // LAN MULTIPLAYER READY ON PORT 7777",
 	"REMINDER // ONE FIREARM AT A TIME — WATCH YOUR AMMO",
@@ -448,7 +448,7 @@ func _build_home_screen() -> Control:
 	ops_hdr.modulate = Color(0.68, 0.70, 0.66)
 	rail_v.add_child(ops_hdr)
 
-	var btn_sp := _make_rail_button("01", "SINGLEPLAYER", "Choose from 8 Soviet maps, FFA or Cops vs Gopniks TDM.", true)
+	var btn_sp := _make_rail_button("01", "SINGLEPLAYER", "Choose from 9 maps, FFA or Cops vs Gopniks TDM.", true)
 	btn_sp.pressed.connect(func() -> void: _show_screen(Screen.SINGLEPLAYER))
 	rail_v.add_child(btn_sp)
 

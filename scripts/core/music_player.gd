@@ -121,6 +121,8 @@ func _get_or_build_track(track_id: String) -> AudioStreamWAV:
 			wav = _synth_poolrooms_ambient()
 		"metro":
 			wav = _synth_metro_ambient()
+		"office":
+			wav = _synth_office_ambient()
 		_:
 			wav = _synth_courtyard_ambient()
 
@@ -611,6 +613,64 @@ func _synth_metro_ambient() -> AudioStreamWAV:
 		) * swell * 0.11
 
 		buf[i] = clampf(tunnel_bed + motor + clack + drone, -0.9, 0.9)
+
+	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
+	return _pack_loop_wav(buf)
+
+
+# ============================================================================
+# TRACK 10: MEGACORP (LIMINAL OFFICE) — 60Hz HVAC, FLUORESCENTS & ELEVATOR CHIME (12s)
+# ============================================================================
+
+func _synth_office_ambient() -> AudioStreamWAV:
+	var duration := 12.0
+	var count := int(duration * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1998
+	var hvac_lp := 0.0
+	var air_lp := 0.0
+
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+
+		# Vast empty corporate floor HVAC air-handler wash & ceiling vent hiss
+		var duct_swell := 0.55 + 0.45 * sin(TAU * (1.0 / 12.0) * t)
+		hvac_lp += 0.025 * (n - hvac_lp)
+		air_lp += (0.09 + 0.04 * duct_swell) * (n - air_lp)
+		var hvac := hvac_lp * 0.24 + (air_lp - hvac_lp) * 0.14
+
+		# American 60Hz fluorescent lighting & server-room transformer drone
+		var ballast := 0.94 + 0.06 * sin(TAU * 0.5 * t)
+		var hum := (
+			sin(TAU * 60.0 * t) * 0.11
+			+ sin(TAU * 120.0 * t) * 0.095
+			+ sin(TAU * 180.0 * t) * 0.04
+		) * ballast
+
+		# Unsettling sterile after-hours corporate synth pad (F#m9 hollow wash)
+		var pad_mod := 0.58 + 0.42 * sin(TAU * (1.0 / 6.0) * t + 0.8)
+		var pad := (
+			sin(TAU * 92.50 * t) * 0.40
+			+ sin(TAU * 138.59 * t) * 0.30
+			+ sin(TAU * 164.81 * t) * 0.24
+			+ sin(TAU * 207.65 * t) * 0.16
+		) * pad_mod * 0.07
+
+		# Distant echoing empty-lobby elevator arrival chime (E5 -> C5) around t = 4.2s
+		var chime := 0.0
+		if t >= 4.2 and t < 6.8:
+			var dt := t - 4.2
+			if dt < 1.2:
+				chime += sin(TAU * 659.25 * t) * exp(-dt * 3.4) * 0.065
+			if dt >= 0.42:
+				var dt2 := dt - 0.42
+				chime += sin(TAU * 523.25 * t) * exp(-dt2 * 2.4) * 0.070
+
+		buf[i] = clampf(hvac + hum + pad + chime, -0.9, 0.9)
 
 	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
 	return _pack_loop_wav(buf)

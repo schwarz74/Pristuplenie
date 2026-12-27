@@ -84,6 +84,40 @@ func get_material(mat_name: String, uv_scale: Vector3 = Vector3.ONE) -> Standard
 		"backrooms_light_off":
 			mat.roughness = 0.50
 			mat.metallic = 0.05
+		"office_light_on":
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(0.92, 0.96, 0.98)
+		"office_light_off":
+			mat.roughness = 0.48
+			mat.metallic = 0.06
+		"office_glass":
+			mat.albedo_color = Color(0.58, 0.74, 0.78, 0.34)
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.roughness = 0.14
+			mat.metallic = 0.12
+		"office_elevator":
+			mat.roughness = 0.34
+			mat.metallic = 0.58
+		"office_wood_mahogany":
+			mat.roughness = 0.44
+			mat.metallic = 0.06
+		"office_server_rack":
+			mat.roughness = 0.42
+			mat.metallic = 0.40
+			mat.emission_enabled = true
+			mat.emission = Color(0.10, 0.55, 0.24)
+			mat.emission_energy_multiplier = 0.35
+		"office_vending":
+			mat.emission_enabled = true
+			mat.emission = Color(0.76, 0.84, 0.92)
+			mat.emission_energy_multiplier = 0.42
+		"office_exit_sign":
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(1.0, 0.24, 0.20)
+		"office_logo_wall":
+			mat.emission_enabled = true
+			mat.emission = Color(0.36, 0.62, 0.78)
+			mat.emission_energy_multiplier = 0.38
 
 	_materials[cache_key] = mat
 	return mat
@@ -791,6 +825,153 @@ func _build_texture(mat_name: String) -> ImageTexture:
 				for y in range(size):
 					if y % 8 > 2:
 						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.16))
+
+		# ---- LIMINAL AMERICAN BIG OFFICE TEXTURES ----
+		"office_carpet_grey":
+			# Corporate commercial flecked blue-grey modular carpet squares
+			_fill_noise(img, rng, Color(0.34, 0.37, 0.41), 0.05)
+			for y in range(size):
+				for x in range(size):
+					if x % 32 == 0 or y % 32 == 0:
+						img.set_pixel(x, y, Color(0.24, 0.26, 0.30))
+					elif ((x / 32) + (y / 32)) % 2 == 0 and (x % 4 == 0):
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.05))
+					elif rng.randf() < 0.06:
+						img.set_pixel(x, y, Color(0.46, 0.49, 0.53))
+
+		"office_carpet_beige":
+			# Liminal worn corporate oatmeal-beige carpet tiles
+			_fill_noise(img, rng, Color(0.48, 0.46, 0.39), 0.05)
+			for y in range(size):
+				for x in range(size):
+					if x % 32 == 0 or y % 32 == 0:
+						img.set_pixel(x, y, Color(0.36, 0.34, 0.29))
+					elif ((x / 32) + (y / 32)) % 2 == 0 and (y % 4 == 0):
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.05))
+
+		"office_carpet_teal":
+			# 90s American corporate slate-teal carpet tiles (Sales Wing)
+			_fill_noise(img, rng, Color(0.26, 0.36, 0.39), 0.05)
+			for y in range(size):
+				for x in range(size):
+					if x % 32 == 0 or y % 32 == 0:
+						img.set_pixel(x, y, Color(0.18, 0.26, 0.29))
+					elif rng.randf() < 0.05:
+						img.set_pixel(x, y, Color(0.36, 0.46, 0.49))
+
+		"office_drywall":
+			# Sterile off-white/putty American office drywall with dark rubber cove baseboard
+			_fill_noise(img, rng, Color(0.76, 0.76, 0.72), 0.025)
+			for y in range(56, size):
+				for x in range(size):
+					img.set_pixel(x, y, Color(0.22, 0.23, 0.24))
+			for x in range(size):
+				img.set_pixel(x, 55, Color(0.45, 0.45, 0.43))
+
+		"office_cubicle":
+			# Woven grey-taupe acoustic fabric cubicle partition with aluminum trim
+			_fill_noise(img, rng, Color(0.56, 0.57, 0.56), 0.05)
+			for y in range(0, size, 2):
+				for x in range(0, size, 2):
+					if ((x + y) / 2) % 2 == 0:
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.08))
+			_fill_rect(img, 0, 0, size, 3, Color(0.38, 0.40, 0.42))
+			_fill_rect(img, 0, size - 4, size, 4, Color(0.26, 0.27, 0.28))
+			_fill_rect(img, 0, 0, 2, size, Color(0.40, 0.42, 0.44))
+			_fill_rect(img, size - 2, 0, 2, size, Color(0.40, 0.42, 0.44))
+
+		"office_ceiling":
+			# Classic American 2x4 suspended acoustic drop-ceiling tile grid
+			_fill_noise(img, rng, Color(0.78, 0.79, 0.76), 0.03)
+			for i in range(160):
+				img.set_pixel(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1), Color(0.58, 0.59, 0.57))
+			for x in range(size):
+				img.set_pixel(x, 0, Color(0.48, 0.50, 0.50))
+				img.set_pixel(x, 32, Color(0.48, 0.50, 0.50))
+			for y in range(size):
+				img.set_pixel(0, y, Color(0.48, 0.50, 0.50))
+				img.set_pixel(16, y, Color(0.52, 0.54, 0.54))
+				img.set_pixel(32, y, Color(0.48, 0.50, 0.50))
+				img.set_pixel(48, y, Color(0.52, 0.54, 0.54))
+
+		"office_light_off":
+			_fill_noise(img, rng, Color(0.40, 0.42, 0.44), 0.02)
+			_fill_rect(img, 0, 0, size, 3, Color(0.24, 0.25, 0.26))
+			_fill_rect(img, 0, size - 3, size, 3, Color(0.24, 0.25, 0.26))
+
+		"office_wood_mahogany":
+			# Dark polished American corporate mahogany wood veneer
+			_fill_noise(img, rng, Color(0.32, 0.16, 0.10), 0.035)
+			for y in range(0, size, 4):
+				for x in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.12))
+
+		"office_glass":
+			_fill_noise(img, rng, Color(0.56, 0.72, 0.76), 0.02)
+			_fill_rect(img, 0, 28, size, 4, Color(0.76, 0.84, 0.86))
+
+		"office_blinds":
+			# Night-time skyscraper office window with horizontal beige venetian blinds
+			_fill_noise(img, rng, Color(0.06, 0.08, 0.12), 0.02)
+			for y in range(0, size, 5):
+				_fill_rect(img, 2, y, size - 4, 3, Color(0.58, 0.57, 0.52))
+			_fill_rect(img, 0, 0, 3, size, Color(0.34, 0.35, 0.36))
+			_fill_rect(img, size - 3, 0, 3, size, Color(0.34, 0.35, 0.36))
+
+		"office_elevator":
+			# Brushed stainless steel corporate elevator doors with vertical center seam
+			_fill_noise(img, rng, Color(0.58, 0.60, 0.62), 0.03)
+			for y in range(0, size, 2):
+				for x in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).lightened(0.03))
+			_fill_rect(img, 31, 0, 2, size, Color(0.16, 0.17, 0.18))
+			_fill_rect(img, 0, 0, 3, size, Color(0.32, 0.34, 0.36))
+			_fill_rect(img, size - 3, 0, 3, size, Color(0.32, 0.34, 0.36))
+
+		"office_server_rack":
+			# Black corporate server cabinet with vented rack slots & blinking green/amber/red LEDs
+			_fill_noise(img, rng, Color(0.10, 0.11, 0.13), 0.02)
+			for row in range(8):
+				var ry := 4 + row * 7
+				_fill_rect(img, 6, ry, size - 12, 4, Color(0.16, 0.18, 0.20))
+				_fill_rect(img, 9, ry + 1, 2, 2, Color(0.16, 0.92, 0.34))
+				if row % 2 == 0:
+					_fill_rect(img, 14, ry + 1, 2, 2, Color(0.95, 0.72, 0.18))
+				if row % 3 == 1:
+					_fill_rect(img, 19, ry + 1, 2, 2, Color(0.95, 0.24, 0.20))
+
+		"office_server_floor":
+			# Dark anti-static raised data-center access floor tiles
+			_fill_noise(img, rng, Color(0.20, 0.22, 0.25), 0.03)
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.10, 0.11, 0.13))
+				img.set_pixel(i, 32, Color(0.10, 0.11, 0.13))
+				img.set_pixel(0, i, Color(0.10, 0.11, 0.13))
+				img.set_pixel(32, i, Color(0.10, 0.11, 0.13))
+
+		"office_vending":
+			# Glowing retro 90s breakroom snack/soda vending machine front
+			_fill_noise(img, rng, Color(0.18, 0.22, 0.28), 0.02)
+			_fill_rect(img, 6, 6, 36, 36, Color(0.76, 0.84, 0.88))
+			for row in range(4):
+				var sy := 10 + row * 8
+				_fill_rect(img, 9, sy, 8, 5, Color(0.84, 0.22, 0.20) if row % 2 == 0 else Color(0.22, 0.56, 0.86))
+				_fill_rect(img, 20, sy, 8, 5, Color(0.88, 0.72, 0.20))
+				_fill_rect(img, 31, sy, 8, 5, Color(0.24, 0.72, 0.38))
+			_fill_rect(img, 46, 12, 12, 22, Color(0.10, 0.11, 0.13))
+			_fill_rect(img, 10, 48, 44, 10, Color(0.08, 0.09, 0.10))
+
+		"office_exit_sign":
+			_fill_noise(img, rng, Color(0.14, 0.14, 0.14), 0.01)
+			_fill_rect(img, 4, 14, size - 8, 36, Color(0.88, 0.14, 0.12))
+			_fill_rect(img, 10, 24, 44, 16, Color(1.0, 0.92, 0.86))
+
+		"office_logo_wall":
+			# Cold corporate atrium monolith slate wall with stylized blue-silver horizon emblem
+			_fill_noise(img, rng, Color(0.16, 0.20, 0.26), 0.03)
+			_fill_rect(img, 8, 22, size - 16, 6, Color(0.46, 0.72, 0.88))
+			_fill_rect(img, 14, 34, size - 28, 4, Color(0.82, 0.86, 0.88))
+			_fill_rect(img, 24, 12, 16, 6, Color(0.46, 0.72, 0.88))
 
 		"face_gopnik_0":
 			_make_ps2_face(img, rng, Color(0.84, 0.68, 0.56), Color(0.14, 0.11, 0.09), false, true)

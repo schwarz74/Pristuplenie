@@ -668,4 +668,11 @@ func _register_maps() -> void:
 			"subtitle": "Grand Stalinist underground metro station with marble arches, enterable Soviet trains, overpass, tunnels & escalators.",
 			"scene_path": "res://scenes/maps/map_metro.tscn",
 		},
+		{
+			"id": "office",
+			"name": "MegaCorp (Liminal Office)",
+			"size_tag": "MASSIVE (4X)",
+			"subtitle": "After-hours liminal American corporate floor (4x scale): endless cubicle farms, 2-story atrium & mezzanine, boardrooms, cafeteria, archive maze & server vault.",
+			"scene_path": "res://scenes/maps/map_office.tscn",
+		},
 	]
