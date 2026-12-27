@@ -299,9 +299,9 @@ func _refresh_scoreboard() -> void:
 
 	_add_score_row("PLAYER", "TEAM", "KILLS", "DEATHS", "STATUS", Color(0.92, 0.84, 0.52))
 	for c: Combatant in _match.get_sorted_combatants():
-		var team_txt := "GOPNIK" if c.team == GameConfig.Team.GOPNIKS else "COP"
+		var team_txt := "FFA" if _match.mode == GameConfig.GameMode.FREE_FOR_ALL else ("GOPNIK" if c.team == GameConfig.Team.GOPNIKS else "COP")
 		var status_txt := "ALIVE" if c.is_alive else "DEAD"
-		var col := Color(1.0, 0.98, 0.75) if c.is_human else GameConfig.team_color(c.team)
+		var col := Color(1.0, 0.98, 0.75) if c.is_human else (Color(0.86, 0.86, 0.82) if _match.mode == GameConfig.GameMode.FREE_FOR_ALL else GameConfig.team_color(c.team))
 		_add_score_row(c.display_name, team_txt, str(c.kills), str(c.deaths), status_txt, col)
 
 

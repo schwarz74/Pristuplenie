@@ -92,7 +92,7 @@ func setup(p_id: int, p_name: String, p_team: GameConfig.Team, p_variant: int, p
 	match_mode = p_mode
 	max_health = GameState.starting_health
 	health = max_health
-	melee_weapon_id = GameState.get_starting_melee_for_team(team)
+	melee_weapon_id = GameConfig.WeaponId.BUTTERFLY_KNIFE if match_mode == GameConfig.GameMode.FREE_FOR_ALL else GameState.get_starting_melee_for_team(team)
 
 	if visuals != null:
 		visuals.build(team, variant_index, display_name, not is_human)
@@ -110,7 +110,7 @@ func spawn_at(pos: Vector3, yaw: float) -> void:
 	is_crouching = false
 
 	# Reset loadout to starter melee only (weapons & consumables are scavenged on the map)
-	melee_weapon_id = GameState.get_starting_melee_for_team(team)
+	melee_weapon_id = GameConfig.WeaponId.BUTTERFLY_KNIFE if match_mode == GameConfig.GameMode.FREE_FOR_ALL else GameState.get_starting_melee_for_team(team)
 	has_primary = false
 	primary_mag_ammo = 0
 	primary_reserve_ammo = 0

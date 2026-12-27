@@ -152,15 +152,15 @@ func _spawn_lobby_combatants() -> void:
 	for entry: Dictionary in human_entries:
 		var pid := int(entry["peer_id"])
 		var p_name := str(entry["name"])
-		var p_team: GameConfig.Team
-		if mode == GameConfig.GameMode.FREE_FOR_ALL:
-			p_team = GameConfig.Team.GOPNIKS
+		var p_team: GameConfig.Team = int(entry["team"]) as GameConfig.Team
+		var p_variant: int
+		if p_team == GameConfig.Team.COPS:
+			p_variant = cop_count
+			cop_count += 1
 		else:
-			p_team = int(entry["team"]) as GameConfig.Team
-			if p_team == GameConfig.Team.GOPNIKS:
-				gopnik_count += 1
-			else:
-				cop_count += 1
+			p_team = GameConfig.Team.GOPNIKS
+			p_variant = gopnik_count
+			gopnik_count += 1
 
 		var is_local := (pid == local_peer_id)
 		var c: Combatant
@@ -173,30 +173,31 @@ func _spawn_lobby_combatants() -> void:
 
 		c.name = "Combatant_%d" % slot_id
 		container.add_child(c)
-		c.setup(slot_id, p_name, p_team, slot_id, is_local, mode, pid)
+		c.setup(slot_id, p_name, p_team, p_variant, is_local, mode, pid)
 		combatants.append(c)
 		_peer_to_combatant[pid] = c
 		slot_id += 1
 
 	# 2. Fill remaining slots up to GameState.max_players with AI Bots (if enabled)
+	# In FFA, alternate Gopnik & Cop models for visual variety while keeping pure FFA rules!
 	var target_total := GameState.max_players if (not NetworkManager.is_online() or GameState.fill_empty_slots_with_bots) else human_entries.size()
 	var half_team := maxi(1, int(ceilf(float(target_total) * 0.5)))
 
 	while slot_id < target_total:
 		var bot_team: GameConfig.Team
 		var bot_name: String
-		if mode == GameConfig.GameMode.FREE_FOR_ALL:
+		var bot_variant: int
+		var pick_gopnik: bool = (gopnik_count <= cop_count) if mode == GameConfig.GameMode.FREE_FOR_ALL else (gopnik_count < half_team)
+		if pick_gopnik:
 			bot_team = GameConfig.Team.GOPNIKS
-			bot_name = GameConfig.GOPNIK_NAMES[slot_id % GameConfig.GOPNIK_NAMES.size()]
+			bot_name = GameConfig.GOPNIK_NAMES[gopnik_count % GameConfig.GOPNIK_NAMES.size()]
+			bot_variant = gopnik_count
+			gopnik_count += 1
 		else:
-			if gopnik_count < half_team:
-				bot_team = GameConfig.Team.GOPNIKS
-				bot_name = GameConfig.GOPNIK_NAMES[gopnik_count % GameConfig.GOPNIK_NAMES.size()]
-				gopnik_count += 1
-			else:
-				bot_team = GameConfig.Team.COPS
-				bot_name = GameConfig.COP_NAMES[cop_count % GameConfig.COP_NAMES.size()]
-				cop_count += 1
+			bot_team = GameConfig.Team.COPS
+			bot_name = GameConfig.COP_NAMES[cop_count % GameConfig.COP_NAMES.size()]
+			bot_variant = cop_count
+			cop_count += 1
 
 		var c: Combatant
 		if NetworkManager.is_host():
@@ -206,7 +207,7 @@ func _spawn_lobby_combatants() -> void:
 
 		c.name = "Combatant_%d" % slot_id
 		container.add_child(c)
-		c.setup(slot_id, bot_name, bot_team, slot_id, false, mode, 0)
+		c.setup(slot_id, bot_name, bot_team, bot_variant, false, mode, 0)
 		combatants.append(c)
 		slot_id += 1
 
