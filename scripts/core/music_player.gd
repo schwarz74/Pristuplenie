@@ -8,6 +8,9 @@ extends Node
 ##   - "forest":     Les — Misty Taiga Wind Swells, Somber Russian String Drone & Wood Chimes
 ##   - "airport":    Aeroport — Vast Terminal HVAC Hum, Distant Jet Wash & Soviet PA Chimes
 ##   - "backrooms":  Zakulisye — 60Hz Buzzing Fluorescent Tubes, Hollow Liminal Drone & Ballast Flicker
+##   - "red_square": Krasnaya Ploshchad — Cold Moscow Wind, Solemn Spasskaya Kremlin Chimes & Soviet Brass Drone
+##   - "poolrooms":  Basseyn — Echoing Chlorinated Water Lap, Hollow Tile Drips & Eerie Liminal Cyan Pad
+##   - "metro":      Metro — Deep Underground Tunnel Rumble, Distant Rail Clack & Cavernous Stalinist Drone
 
 const SAMPLE_RATE: int = 12000 # Warm lo-fi PS2 tape texture + fast synthesis
 const CROSSFADE_TIME: float = 1.25
@@ -112,6 +115,12 @@ func _get_or_build_track(track_id: String) -> AudioStreamWAV:
 			wav = _synth_airport_ambient()
 		"backrooms":
 			wav = _synth_backrooms_ambient()
+		"red_square":
+			wav = _synth_red_square_ambient()
+		"poolrooms":
+			wav = _synth_poolrooms_ambient()
+		"metro":
+			wav = _synth_metro_ambient()
 		_:
 			wav = _synth_courtyard_ambient()
 
@@ -449,6 +458,161 @@ func _synth_backrooms_ambient() -> AudioStreamWAV:
 		buf[i] = clampf(buzz + flicker + liminal_drone + room_lp * 0.16, -0.9, 0.9)
 
 	_crossfade_loop_seam(buf, int(0.6 * SAMPLE_RATE))
+	return _pack_loop_wav(buf)
+
+
+# ============================================================================
+# TRACK 7: KRASNAYA PLOSHCHAD (RED SQUARE) — MOSCOW WIND & KREMLIN CHIMES (12s)
+# ============================================================================
+
+func _synth_red_square_ambient() -> AudioStreamWAV:
+	var duration := 12.0
+	var count := int(duration * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1945
+	var wind_lp := 0.0
+	var sub_lp := 0.0
+
+	# Solemn Kremlin Spasskaya Tower bell chime sequence (C4 -> G3 -> A3 -> E3)
+	var chime_times: Array[float] = [1.0, 2.6, 4.2, 5.8]
+	var chime_freqs: Array[float] = [261.63, 196.00, 220.00, 164.81]
+
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+
+		# Cold autumn Moscow dusk breeze across vast Red Square cobblestones
+		var gust := 0.55 + 0.45 * sin(TAU * (1.0 / 6.0) * t)
+		wind_lp += (0.04 + 0.05 * gust) * (n - wind_lp)
+		sub_lp += 0.015 * (n - sub_lp)
+		var wind := wind_lp * (0.20 + 0.14 * gust) + sub_lp * 0.22
+
+		# Solemn low Soviet minor brass / choral pad (C2 + G2 + Eb3)
+		var breath := 0.55 + 0.45 * sin(TAU * (1.0 / 12.0) * t)
+		var brass := (
+			sin(TAU * 65.41 * t) * 0.50
+			+ sin(TAU * 130.81 * t) * 0.30
+			+ sin(TAU * 98.00 * t) * 0.28
+			+ sin(TAU * 155.56 * t) * 0.16
+		) * breath * 0.12
+
+		# Distant echoing Spasskaya bronze bells
+		var bells := 0.0
+		for k in range(chime_times.size()):
+			var dt := t - chime_times[k]
+			if dt >= 0.0 and dt < 3.6:
+				var f := chime_freqs[k]
+				var env := exp(-dt * 1.45) * minf(1.0, dt * 30.0)
+				bells += (sin(TAU * f * t) * 0.65 + sin(TAU * (f * 2.003) * t) * 0.25 + sin(TAU * (f * 2.99) * t) * 0.12) * env * 0.09
+
+		buf[i] = clampf(wind + brass + bells, -0.9, 0.9)
+
+	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
+	return _pack_loop_wav(buf)
+
+
+# ============================================================================
+# TRACK 8: BASSEYN (SOVIET POOLROOMS) — ECHOING WATER, DRIPS & LIMINAL HUM (12s)
+# ============================================================================
+
+func _synth_poolrooms_ambient() -> AudioStreamWAV:
+	var duration := 12.0
+	var count := int(duration * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1937
+	var water_lp := 0.0
+	var vent_lp := 0.0
+
+	var drip_times: Array[float] = [1.4, 3.9, 6.2, 8.7, 10.6]
+	var drip_freqs: Array[float] = [920.0, 1140.0, 840.0, 1050.0, 980.0]
+
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+
+		# Gentle echoing indoor pool water lapping & humid Soviet pool dehumidifier hum
+		var lap := 0.5 + 0.5 * sin(TAU * 0.25 * t + sin(TAU * 0.0833 * t))
+		water_lp += (0.06 + 0.09 * lap) * (n - water_lp)
+		vent_lp += 0.02 * (n - vent_lp)
+		var pool_bed := water_lp * (0.14 + 0.12 * lap) + vent_lp * 0.18 + sin(TAU * 50.0 * t) * 0.055
+
+		# Ethereal hollow liminal tiled-room reverb pad (Dmaj7 / F#m floating dreamy chords)
+		var pad_mod := 0.60 + 0.40 * sin(TAU * (1.0 / 6.0) * t)
+		var pad := (
+			sin(TAU * 146.83 * t) * 0.42
+			+ sin(TAU * 220.00 * t) * 0.34
+			+ sin(TAU * 277.18 * t) * 0.26
+			+ sin(TAU * 329.63 * t) * 0.20
+			+ sin(TAU * 221.20 * t) * 0.18
+		) * pad_mod * 0.075
+
+		# Echoing ceramic-tile water droplets (fast upward pitch chirp + faint tile echo)
+		var drips := 0.0
+		for k in range(drip_times.size()):
+			var dt := t - drip_times[k]
+			if dt >= 0.0 and dt < 0.28:
+				var f := drip_freqs[k] * (1.0 + dt * 2.4)
+				drips += sin(TAU * f * dt) * exp(-dt * 24.0) * 0.14
+			var echo_dt := dt - 0.34
+			if echo_dt >= 0.0 and echo_dt < 0.28:
+				var f2 := drip_freqs[k] * (1.0 + echo_dt * 2.0)
+				drips += sin(TAU * f2 * echo_dt) * exp(-echo_dt * 22.0) * 0.055
+
+		buf[i] = clampf(pool_bed + pad + drips, -0.9, 0.9)
+
+	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
+	return _pack_loop_wav(buf)
+
+
+# ============================================================================
+# TRACK 9: METRO (SOVIET STATION) — TUNNEL RUMBLE, RAIL CLACK & STONE DRONE (12s)
+# ============================================================================
+
+func _synth_metro_ambient() -> AudioStreamWAV:
+	var duration := 12.0
+	var count := int(duration * SAMPLE_RATE)
+	var buf := PackedFloat32Array()
+	buf.resize(count)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1935
+	var rumble_lp := 0.0
+	var draft_lp := 0.0
+
+	for i in range(count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var n := rng.randf_range(-1.0, 1.0)
+
+		# Deep underground tunnel air draft & distant approaching/receding metro train swell
+		var train_pass := exp(-pow((t - 6.0) / 2.6, 2.0))
+		rumble_lp += 0.018 * (n - rumble_lp)
+		draft_lp += (0.04 + 0.08 * train_pass) * (n - draft_lp)
+		var tunnel_bed := rumble_lp * (0.30 + 0.24 * train_pass) + draft_lp * (0.14 + 0.16 * train_pass)
+
+		# Distant Soviet metro traction motor whine + rhythmic rail-joint clack during train pass
+		var motor := (sin(TAU * 50.0 * t) * 0.07 + sin(TAU * 100.0 * t) * 0.04) + sin(TAU * (180.0 + 45.0 * train_pass) * t) * train_pass * 0.045
+		var clack_phase := fmod(t, 0.6)
+		var clack := 0.0
+		if clack_phase < 0.04 or (clack_phase > 0.14 and clack_phase < 0.18):
+			clack = n * train_pass * 0.11
+
+		# Brooding cavernous Soviet underground palace stone drone (A1 + E2 + C3)
+		var swell := 0.65 + 0.35 * sin(TAU * (1.0 / 6.0) * t)
+		var drone := (
+			sin(TAU * 55.00 * t) * 0.45
+			+ sin(TAU * 82.41 * t) * 0.30
+			+ sin(TAU * 130.81 * t) * 0.18
+		) * swell * 0.11
+
+		buf[i] = clampf(tunnel_bed + motor + clack + drone, -0.9, 0.9)
+
+	_crossfade_loop_seam(buf, int(0.8 * SAMPLE_RATE))
 	return _pack_loop_wav(buf)
 
 

@@ -25,12 +25,40 @@ func get_material(mat_name: String, uv_scale: Vector3 = Vector3.ONE) -> Standard
 		mat.albedo_texture = tex
 
 	match mat_name:
-		"metal_rust", "car_blue", "car_red", "gun_metal", "corrugated_metal", "van_white", "conveyor_belt":
-			mat.roughness = 0.55
+		"metal_rust", "car_blue", "car_red", "gun_metal", "corrugated_metal", "van_white", "conveyor_belt", "metro_tunnel_wall", "escalator_steps", "metro_train_blue":
+			mat.roughness = 0.52
 			mat.metallic = 0.35
-		"airport_floor", "airport_marble":
-			mat.roughness = 0.38
+		"airport_floor", "airport_marble", "granite_mausoleum", "granite_black", "metro_marble_red", "metro_marble_cream", "metro_granite_floor", "metro_platform_edge":
+			mat.roughness = 0.34
 			mat.metallic = 0.08
+		"soviet_gold":
+			mat.roughness = 0.30
+			mat.metallic = 0.65
+		"pool_tile_white", "pool_tile_teal", "pool_tile_mosaic", "pool_deck_wet":
+			mat.roughness = 0.26
+			mat.metallic = 0.06
+		"pool_water":
+			mat.albedo_color = Color(0.55, 0.90, 0.92, 0.56)
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.roughness = 0.12
+			mat.metallic = 0.08
+			mat.emission_enabled = true
+			mat.emission = Color(0.10, 0.32, 0.36)
+			mat.emission_energy_multiplier = 0.30
+		"pool_skylight":
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(0.76, 0.93, 0.95)
+		"metro_chandelier_glow":
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(1.0, 0.90, 0.64)
+		"metro_sign_m":
+			mat.emission_enabled = true
+			mat.emission = Color(0.85, 0.22, 0.18)
+			mat.emission_energy_multiplier = 0.45
+		"clock_face":
+			mat.emission_enabled = true
+			mat.emission = Color(0.92, 0.78, 0.34)
+			mat.emission_energy_multiplier = 0.35
 		"window_lit":
 			mat.emission_enabled = true
 			mat.emission = Color(0.95, 0.78, 0.42)
@@ -461,6 +489,308 @@ func _build_texture(mat_name: String) -> ImageTexture:
 			for y in range(size):
 				img.set_pixel(0, y, Color(0.22, 0.22, 0.20))
 				img.set_pixel(size - 1, y, Color(0.22, 0.22, 0.20))
+
+		# ---- RED SQUARE (MOSCOW SOVIET) TEXTURES ----
+		"cobblestone_red":
+			# Iconic Moscow Red Square dark basalt paving blocks (bruschatka)
+			_fill_noise(img, rng, Color(0.29, 0.29, 0.31), 0.06)
+			for y in range(size):
+				var row_idx := y / 8
+				if y % 8 == 0:
+					for x in range(size):
+						img.set_pixel(x, y, Color(0.15, 0.15, 0.17))
+				else:
+					var off := 0 if row_idx % 2 == 0 else 6
+					for x in range(size):
+						if (x + off) % 12 == 0:
+							img.set_pixel(x, y, Color(0.16, 0.16, 0.18))
+						elif rng.randf() < 0.08:
+							img.set_pixel(x, y, img.get_pixel(x, y).lightened(0.08))
+
+		"kremlin_brick":
+			# Deep crimson-terracotta Moscow Kremlin fortress brick
+			_fill_noise(img, rng, Color(0.54, 0.18, 0.15), 0.06)
+			for y in range(size):
+				if y % 8 == 0:
+					for x in range(size):
+						img.set_pixel(x, y, Color(0.36, 0.28, 0.25))
+				else:
+					var off := 0 if (y / 8) % 2 == 0 else 8
+					for x in range(size):
+						if (x + off) % 16 == 0:
+							img.set_pixel(x, y, Color(0.36, 0.28, 0.25))
+
+		"granite_mausoleum":
+			# Polished deep crimson-brown Shoksha quartzite granite (Lenin's Mausoleum)
+			_fill_noise(img, rng, Color(0.34, 0.11, 0.11), 0.05)
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.16, 0.07, 0.07))
+				img.set_pixel(i, 32, Color(0.18, 0.08, 0.08))
+				img.set_pixel(0, i, Color(0.16, 0.07, 0.07))
+				img.set_pixel(32, i, Color(0.18, 0.08, 0.08))
+			for i in range(90):
+				img.set_pixel(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1), Color(0.46, 0.18, 0.16))
+
+		"granite_black":
+			# Dark polished labradorite granite bands
+			_fill_noise(img, rng, Color(0.11, 0.11, 0.13), 0.03)
+			for i in range(70):
+				img.set_pixel(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1), Color(0.22, 0.24, 0.28))
+
+		"gum_facade":
+			# Warm limestone/sandstone Russian Revival GUM department store facade with arched windows
+			_fill_noise(img, rng, Color(0.76, 0.71, 0.60), 0.04)
+			for col in range(2):
+				var wx := col * 32 + 6
+				_fill_rect(img, wx - 2, 10, 24, 42, Color(0.62, 0.56, 0.45))
+				_fill_rect(img, wx, 14, 20, 36, Color(0.18, 0.22, 0.26))
+				_fill_rect(img, wx + 4, 18, 12, 26, Color(0.74, 0.62, 0.36) if col == 0 else Color(0.24, 0.28, 0.34))
+				_fill_rect(img, wx + 9, 14, 2, 36, Color(0.72, 0.67, 0.56))
+			_fill_rect(img, 0, 0, size, 5, Color(0.84, 0.80, 0.70))
+			_fill_rect(img, 0, 56, size, 4, Color(0.54, 0.49, 0.40))
+
+		"cathedral_stripe":
+			# Colorful St. Basil's onion-dome chevron/stripe pattern
+			for y in range(size):
+				for x in range(size):
+					var band := ((x + y) / 8) % 4
+					var col: Color
+					match band:
+						0: col = Color(0.74, 0.18, 0.14)
+						1: col = Color(0.86, 0.72, 0.24)
+						2: col = Color(0.16, 0.48, 0.26)
+						_: col = Color(0.84, 0.82, 0.74)
+					var n := rng.randf_range(-0.04, 0.04)
+					img.set_pixel(x, y, Color(clampf(col.r + n, 0, 1), clampf(col.g + n, 0, 1), clampf(col.b + n, 0, 1)))
+
+		"cathedral_blue":
+			for y in range(size):
+				for x in range(size):
+					var band := ((x - y + 64) / 8) % 2
+					var col := Color(0.16, 0.34, 0.64) if band == 0 else Color(0.86, 0.84, 0.78)
+					var n := rng.randf_range(-0.03, 0.03)
+					img.set_pixel(x, y, Color(clampf(col.r + n, 0, 1), clampf(col.g + n, 0, 1), clampf(col.b + n, 0, 1)))
+
+		"soviet_banner":
+			# Bold crimson Soviet parade banner with gold border & star emblem
+			_fill_noise(img, rng, Color(0.68, 0.10, 0.10), 0.03)
+			_fill_rect(img, 0, 2, size, 4, Color(0.90, 0.74, 0.22))
+			_fill_rect(img, 0, size - 6, size, 4, Color(0.90, 0.74, 0.22))
+			# Stylized gold Soviet star/emblem in center
+			_fill_rect(img, 29, 18, 6, 26, Color(0.92, 0.76, 0.24))
+			_fill_rect(img, 19, 26, 26, 6, Color(0.92, 0.76, 0.24))
+			_fill_rect(img, 24, 22, 16, 16, Color(0.92, 0.76, 0.24))
+
+		"soviet_gold":
+			_fill_noise(img, rng, Color(0.84, 0.68, 0.24), 0.05)
+
+		"clock_face":
+			# Spasskaya Tower dark-and-gold clock face
+			_fill_noise(img, rng, Color(0.08, 0.08, 0.10), 0.02)
+			for y in range(size):
+				for x in range(size):
+					var dx := float(x - 32)
+					var dy := float(y - 32)
+					var r := sqrt(dx * dx + dy * dy)
+					if r >= 24.0 and r <= 29.0:
+						img.set_pixel(x, y, Color(0.88, 0.72, 0.22))
+					elif r >= 20.0 and r < 24.0 and (absf(dx) < 2.0 or absf(dy) < 2.0):
+						img.set_pixel(x, y, Color(0.92, 0.78, 0.26))
+			_fill_rect(img, 30, 14, 4, 20, Color(0.94, 0.80, 0.28))
+			_fill_rect(img, 30, 30, 16, 4, Color(0.94, 0.80, 0.28))
+
+		"tarp_olive":
+			_fill_noise(img, rng, Color(0.28, 0.32, 0.22), 0.06)
+			for y in range(0, size, 8):
+				for x in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.08))
+
+		"sandbag":
+			_fill_noise(img, rng, Color(0.58, 0.52, 0.39), 0.06)
+			for y in range(size):
+				if y % 12 == 0:
+					for x in range(size):
+						img.set_pixel(x, y, Color(0.34, 0.30, 0.22))
+				else:
+					var off := 0 if (y / 12) % 2 == 0 else 10
+					for x in range(size):
+						if (x + off) % 20 == 0:
+							img.set_pixel(x, y, Color(0.36, 0.32, 0.24))
+
+		# ---- LIMINAL SOVIET POOLROOMS (BASSEYN) TEXTURES ----
+		"pool_tile_white":
+			# Crisp liminal glossy white ceramic tiles with pale blue-grey grout & damp bottom stain
+			_fill_noise(img, rng, Color(0.86, 0.90, 0.90), 0.03)
+			for y in range(size):
+				for x in range(size):
+					if x % 16 == 0 or y % 16 == 0:
+						img.set_pixel(x, y, Color(0.54, 0.63, 0.66))
+					elif x % 16 == 1 or y % 16 == 1:
+						img.set_pixel(x, y, Color(0.94, 0.97, 0.97))
+			for y in range(54, size):
+				var damp := float(y - 54) / 10.0
+				for x in range(size):
+					img.set_pixel(x, y, img.get_pixel(x, y).lerp(Color(0.36, 0.56, 0.58), 0.35 * damp))
+
+		"pool_tile_teal":
+			# Classic Soviet municipal swimming pool (Basseyn) turquoise-seafoam glazed ceramic tiles
+			_fill_noise(img, rng, Color(0.36, 0.68, 0.66), 0.04)
+			for y in range(size):
+				for x in range(size):
+					if x % 16 == 0 or y % 16 == 0:
+						img.set_pixel(x, y, Color(0.20, 0.42, 0.44))
+					elif ((x / 16) + (y / 16)) % 3 == 0:
+						img.set_pixel(x, y, img.get_pixel(x, y).lightened(0.08))
+
+		"pool_tile_mosaic":
+			# Fine square Soviet pool basin mosaic tiles (cyan, pale aqua, off-white)
+			for y in range(size):
+				for x in range(size):
+					if x % 8 == 0 or y % 8 == 0:
+						img.set_pixel(x, y, Color(0.38, 0.56, 0.60))
+					else:
+						var cell_h := ((x / 8) * 17 + (y / 8) * 31) % 5
+						var c := Color(0.56, 0.82, 0.84) if cell_h < 2 else (Color(0.76, 0.89, 0.90) if cell_h < 4 else Color(0.34, 0.68, 0.74))
+						var n := rng.randf_range(-0.025, 0.025)
+						img.set_pixel(x, y, Color(clampf(c.r + n, 0, 1), clampf(c.g + n, 0, 1), clampf(c.b + n, 0, 1)))
+
+		"pool_water":
+			# Shimmering translucent chlorinated pool water caustics
+			_fill_noise(img, rng, Color(0.42, 0.82, 0.86), 0.05)
+			for y in range(size):
+				for x in range(size):
+					var wave := sin(float(x) * 0.35 + sin(float(y) * 0.25) * 1.8) + cos(float(y) * 0.35)
+					if wave > 1.15:
+						img.set_pixel(x, y, Color(0.76, 0.96, 0.98))
+
+		"pool_deck_wet":
+			# Damp non-slip Soviet pool deck tiles with faint turquoise water sheen
+			_fill_noise(img, rng, Color(0.72, 0.77, 0.78), 0.04)
+			for y in range(size):
+				for x in range(size):
+					if x % 16 == 0 or y % 16 == 0:
+						img.set_pixel(x, y, Color(0.46, 0.53, 0.55))
+					elif (x % 4 == 0 and y % 4 == 0):
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.06))
+
+		"pool_ceiling":
+			# Coffered Soviet concrete bathhouse ceiling panels
+			_fill_noise(img, rng, Color(0.76, 0.82, 0.82), 0.04)
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.46, 0.54, 0.56))
+				img.set_pixel(i, 32, Color(0.46, 0.54, 0.56))
+				img.set_pixel(0, i, Color(0.46, 0.54, 0.56))
+				img.set_pixel(32, i, Color(0.46, 0.54, 0.56))
+
+		"soviet_pool_sign":
+			# Soviet municipal pool enamel notice (white/blue/red stripes + bold bars)
+			_fill_noise(img, rng, Color(0.86, 0.88, 0.86), 0.02)
+			_fill_rect(img, 0, 0, size, 12, Color(0.74, 0.16, 0.14))
+			_fill_rect(img, 0, size - 10, size, 10, Color(0.16, 0.42, 0.62))
+			_fill_rect(img, 10, 22, 44, 6, Color(0.14, 0.24, 0.36))
+			_fill_rect(img, 16, 36, 32, 6, Color(0.74, 0.16, 0.14))
+
+		# ---- SOVIET UNDERGROUND METRO STATION TEXTURES ----
+		"metro_marble_red":
+			# Rich Stalinist burgundy-crimson Moscow Metro marble cladding
+			_fill_noise(img, rng, Color(0.44, 0.13, 0.14), 0.04)
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.24, 0.07, 0.08))
+				img.set_pixel(i, 32, Color(0.26, 0.08, 0.09))
+				img.set_pixel(0, i, Color(0.24, 0.07, 0.08))
+			for v in range(18):
+				var vx := rng.randi_range(0, size - 1)
+				var vy := rng.randi_range(0, size - 1)
+				for s in range(14):
+					var px := (vx + s) % size
+					var py := (vy + (s / 2)) % size
+					img.set_pixel(px, py, Color(0.64, 0.46, 0.44))
+
+		"metro_marble_cream":
+			# Grand cream-beige Moscow Metro marble arches & vaults
+			_fill_noise(img, rng, Color(0.80, 0.77, 0.70), 0.03)
+			for i in range(size):
+				img.set_pixel(i, 0, Color(0.56, 0.53, 0.47))
+				img.set_pixel(i, 32, Color(0.58, 0.55, 0.49))
+				img.set_pixel(0, i, Color(0.56, 0.53, 0.47))
+			for v in range(16):
+				var vx := rng.randi_range(0, size - 1)
+				var vy := rng.randi_range(0, size - 1)
+				for s in range(16):
+					var px := (vx + s) % size
+					var py := (vy + (s / 3)) % size
+					img.set_pixel(px, py, Color(0.66, 0.62, 0.55))
+
+		"metro_granite_floor":
+			# Polished speckled Soviet metro station granite floor slabs
+			_fill_noise(img, rng, Color(0.42, 0.41, 0.42), 0.05)
+			for y in range(size):
+				for x in range(size):
+					if x % 32 == 0 or y % 32 == 0:
+						img.set_pixel(x, y, Color(0.22, 0.21, 0.22))
+					elif ((x / 32) + (y / 32)) % 2 == 0:
+						img.set_pixel(x, y, img.get_pixel(x, y).lerp(Color(0.48, 0.24, 0.22), 0.22))
+			for i in range(120):
+				img.set_pixel(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1), Color(0.62, 0.60, 0.58))
+
+		"metro_platform_edge":
+			# Yellow/white tactile safety strip along Soviet metro platform rim
+			_fill_noise(img, rng, Color(0.32, 0.32, 0.34), 0.04)
+			_fill_rect(img, 0, 18, size, 16, Color(0.88, 0.74, 0.20))
+			_fill_rect(img, 0, 38, size, 6, Color(0.86, 0.86, 0.82))
+
+		"metro_tunnel_wall":
+			# Ribbed dark cast-iron Soviet subway tunnel tubing segments
+			_fill_noise(img, rng, Color(0.20, 0.21, 0.23), 0.04)
+			for x in range(0, size, 16):
+				_fill_rect(img, x, 0, 3, size, Color(0.11, 0.12, 0.13))
+				_fill_rect(img, x + 3, 0, 2, size, Color(0.30, 0.31, 0.33))
+			for y in range(0, size, 16):
+				_fill_rect(img, 0, y, size, 2, Color(0.12, 0.13, 0.14))
+
+		"metro_ballast":
+			# Dark gravel trackbed with timber rail ties
+			_fill_noise(img, rng, Color(0.16, 0.15, 0.15), 0.06)
+			for y in range(0, size, 16):
+				_fill_rect(img, 6, y, size - 12, 5, Color(0.26, 0.19, 0.14))
+			_fill_rect(img, 12, 0, 3, size, Color(0.46, 0.47, 0.49))
+			_fill_rect(img, size - 15, 0, 3, size, Color(0.46, 0.47, 0.49))
+
+		"metro_train_blue":
+			# Iconic Soviet Moscow Metro 81-717 / Ezh3 turquoise-blue car body with white stripe!
+			_fill_noise(img, rng, Color(0.14, 0.40, 0.58), 0.03)
+			_fill_rect(img, 0, 0, size, 22, Color(0.26, 0.56, 0.66))
+			_fill_rect(img, 0, 26, size, 7, Color(0.88, 0.89, 0.86))
+			_fill_rect(img, 0, 33, size, 2, Color(0.10, 0.24, 0.38))
+
+		"metro_train_interior":
+			# Vintage Soviet metro car interior: pale mint/cream wall + dark brown faux-leather seat dado
+			_fill_noise(img, rng, Color(0.76, 0.80, 0.72), 0.03)
+			_fill_rect(img, 0, 40, size, 24, Color(0.38, 0.22, 0.14))
+			_fill_rect(img, 0, 38, size, 3, Color(0.56, 0.58, 0.56))
+
+		"metro_sign_m":
+			# Illuminated Soviet Metro red-and-white station sign
+			_fill_noise(img, rng, Color(0.90, 0.88, 0.82), 0.02)
+			_fill_rect(img, 0, 0, size, 8, Color(0.76, 0.14, 0.14))
+			_fill_rect(img, 0, size - 8, size, 8, Color(0.76, 0.14, 0.14))
+			# Bold red "M" emblem
+			_fill_rect(img, 12, 16, 7, 32, Color(0.78, 0.12, 0.12))
+			_fill_rect(img, 45, 16, 7, 32, Color(0.78, 0.12, 0.12))
+			_fill_rect(img, 19, 20, 8, 12, Color(0.78, 0.12, 0.12))
+			_fill_rect(img, 37, 20, 8, 12, Color(0.78, 0.12, 0.12))
+			_fill_rect(img, 27, 26, 10, 12, Color(0.78, 0.12, 0.12))
+
+		"escalator_steps":
+			# Grooved metallic Soviet escalator treads
+			_fill_noise(img, rng, Color(0.36, 0.38, 0.40), 0.04)
+			for y in range(0, size, 8):
+				_fill_rect(img, 0, y, size, 2, Color(0.16, 0.17, 0.18))
+				_fill_rect(img, 0, y + 2, size, 1, Color(0.56, 0.58, 0.60))
+			for x in range(0, size, 4):
+				for y in range(size):
+					if y % 8 > 2:
+						img.set_pixel(x, y, img.get_pixel(x, y).darkened(0.16))
 
 		"face_gopnik_0":
 			_make_ps2_face(img, rng, Color(0.84, 0.68, 0.56), Color(0.14, 0.11, 0.09), false, true)

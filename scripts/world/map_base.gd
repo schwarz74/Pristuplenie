@@ -445,3 +445,133 @@ func add_omni_lamp(pos: Vector3, color: Color, energy: float, light_range: float
 		mi.position = pos + Vector3(0.0, 0.12, 0.0)
 		_geo_root.add_child(mi)
 	return lamp
+
+
+func add_ramp(
+	from_pos: Vector3,
+	to_pos: Vector3,
+	width: float,
+	mat_name: String,
+	thickness: float = 0.28,
+	uv_scale: Vector3 = Vector3(0.35, 0.35, 0.35),
+	visible_mesh: bool = true
+) -> StaticBody3D:
+	## Creates a seamless walkable sloped ramp whose top surface connects from_pos to to_pos.
+	var d := to_pos - from_pos
+	var slope_len := d.length()
+	if slope_len < 0.2:
+		return null
+
+	var z_axis := (-d).normalized()
+	var x_axis := Vector3.UP.cross(z_axis)
+	if x_axis.length_squared() < 0.0001:
+		x_axis = Vector3.RIGHT
+	else:
+		x_axis = x_axis.normalized()
+	var y_axis := z_axis.cross(x_axis).normalized()
+	var ramp_basis := Basis(x_axis, y_axis, z_axis)
+	var center := (from_pos + to_pos) * 0.5 - y_axis * (thickness * 0.5)
+	var box_size := Vector3(width, thickness, slope_len + 0.18)
+
+	var body := StaticBody3D.new()
+	body.collision_layer = GameConfig.LAYER_WORLD
+	body.collision_mask = 0
+	body.transform = Transform3D(ramp_basis, center)
+
+	if visible_mesh:
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = box_size
+		mi.mesh = box
+		mi.material_override = TextureFactory.get_material(mat_name, uv_scale)
+		body.add_child(mi)
+
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = box_size
+	cs.shape = shape
+	body.add_child(cs)
+
+	_geo_root.add_child(body)
+	return body
+
+
+func add_staircase(
+	from_pos: Vector3,
+	to_pos: Vector3,
+	width: float,
+	mat_name: String,
+	step_count: int = 12,
+	with_rails: bool = true,
+	rail_mat: String = "metal_rust",
+	uv_scale: Vector3 = Vector3(0.4, 0.4, 0.4)
+) -> void:
+	## Smooth-collision ramp overlaid with crisp PS2 visual steps + optional side balustrades.
+	add_ramp(from_pos, to_pos, width, mat_name, 0.30, uv_scale, true)
+
+	var d := to_pos - from_pos
+	var horiz := Vector3(d.x, 0.0, d.z)
+	var run := horiz.length()
+	var rise := d.y
+	if run < 0.2 or step_count < 2:
+		return
+
+	var fwd_flat := horiz / run
+	var yaw := atan2(fwd_flat.x, fwd_flat.z)
+	var step_depth := run / float(step_count)
+	var step_rise := rise / float(step_count)
+	var step_mat := TextureFactory.get_material(mat_name, uv_scale)
+
+	var parent := Node3D.new()
+	parent.position = from_pos
+	parent.rotation.y = yaw
+	_geo_root.add_child(parent)
+
+	for i in range(step_count):
+		var h := absf(step_rise)
+		var y_top := step_rise * float(i + 1)
+		var z_mid := step_depth * (float(i) + 0.5)
+		_add_local_box(parent, Vector3(0.0, y_top - h * 0.5, z_mid), Vector3(width - 0.04, h + 0.04, step_depth + 0.04), step_mat, false)
+
+	if with_rails:
+		var side_offset := width * 0.5 + 0.08
+		for side: float in [-1.0, 1.0]:
+			var off := Vector3(fwd_flat.z, 0.0, -fwd_flat.x) * (side * side_offset)
+			var rail_from := from_pos + off + Vector3(0.0, 0.92, 0.0)
+			var rail_to := to_pos + off + Vector3(0.0, 0.92, 0.0)
+			add_ramp(rail_from, rail_to, 0.16, rail_mat, 0.96, Vector3(0.4, 0.4, 0.4), true)
+
+
+func add_soviet_truck(pos: Vector3, yaw_deg: float, mat_name: String = "military_green") -> void:
+	## Heavy Soviet ZIL-131 / Ural military cargo truck — tall full-body cover.
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = deg_to_rad(yaw_deg)
+	_geo_root.add_child(root)
+
+	var body_mat := TextureFactory.get_material(mat_name)
+	var tarp := TextureFactory.get_material("tarp_olive", Vector3(0.4, 0.4, 0.4))
+	var glass := TextureFactory.get_material("glass_dark")
+	var tire := TextureFactory.make_solid_material(Color(0.08, 0.08, 0.09), 0.9, 0.0)
+	var bumper := TextureFactory.make_solid_material(Color(0.24, 0.26, 0.22), 0.6, 0.3)
+
+	# Hood, Cab, Windshield & Covered Canvas Cargo Bed
+	_add_local_box(root, Vector3(0.0, 1.35, -3.1), Vector3(2.35, 1.25, 1.9), body_mat, true)
+	_add_local_box(root, Vector3(0.0, 1.95, -1.65), Vector3(2.30, 1.95, 1.65), body_mat, true)
+	_add_local_box(root, Vector3(0.0, 2.25, -2.50), Vector3(1.95, 0.68, 0.08), glass, false)
+	_add_local_box(root, Vector3(0.0, 1.35, 1.45), Vector3(2.50, 1.15, 4.45), body_mat, true)
+	_add_local_box(root, Vector3(0.0, 2.55, 1.45), Vector3(2.42, 1.40, 4.35), tarp, true)
+	_add_local_box(root, Vector3(0.0, 0.65, -4.15), Vector3(2.42, 0.28, 0.24), bumper, false)
+	for wx: float in [-1.12, 1.12]:
+		for wz: float in [-2.8, 0.6, 2.3]:
+			_add_local_box(root, Vector3(wx, 0.54, wz), Vector3(0.40, 1.08, 1.08), tire, false)
+
+
+func add_sandbag_wall(pos: Vector3, yaw_deg: float, length: float = 3.8, height: float = 1.22) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = deg_to_rad(yaw_deg)
+	_geo_root.add_child(root)
+	var bag := TextureFactory.get_material("sandbag", Vector3(0.45, 0.45, 0.45))
+	_add_local_box(root, Vector3(0.0, height * 0.5, 0.0), Vector3(length, height, 0.72), bag, true)
+	_add_local_box(root, Vector3(0.0, height * 0.28, 0.0), Vector3(length + 0.14, height * 0.55, 0.88), bag, false)

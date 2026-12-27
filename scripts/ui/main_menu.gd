@@ -24,8 +24,9 @@ const SPLASH_TEXTS: Array[String] = [
 	"Vodka = Full HP!",
 	"100% PS2 Dither!",
 	"No Auto-Regen!",
-	"5 Maps + LAN!",
+	"8 Maps + LAN!",
 	"Don't No-Clip!",
+	"Check the Metro!",
 ]
 
 # 3D Background Picture Nodes
@@ -557,27 +558,33 @@ func _build_singleplayer_screen() -> Control:
 	)
 	lv.add_child(btn_deploy)
 
-	# Right column: 4 Map Cards
+	# Right column: Scrollable 2-Column Map Cards (supports all 8+ maps cleanly)
 	var rv := VBoxContainer.new()
 	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rv.add_theme_constant_override("separation", 10)
 	hbox.add_child(rv)
 
+	var map_scroll := ScrollContainer.new()
+	map_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_child(map_scroll)
+
 	var grid := GridContainer.new()
 	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	rv.add_child(grid)
+	map_scroll.add_child(grid)
 
 	_map_buttons.clear()
 	for entry: Dictionary in GameState.maps:
 		var map_id: String = entry["id"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0.0, 62.0)
 		btn.text = "%s\n[%s]" % [entry["name"], entry["size_tag"]]
-		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_font_size_override("font_size", 14)
 		btn.pressed.connect(func() -> void:
 			GameState.selected_map_id = map_id
 			_sync_singleplayer_ui()

@@ -605,4 +605,25 @@ func _register_maps() -> void:
 			"subtitle": "Liminal Level 0 maze of buzzing yellow wallpaper corridors, damp carpet & pillar halls.",
 			"scene_path": "res://scenes/maps/map_backrooms.tscn",
 		},
+		{
+			"id": "red_square",
+			"name": "Krasnaya Ploshchad",
+			"size_tag": "HUGE (2.5X)",
+			"subtitle": "Soviet Moscow Red Square: Kremlin wall, Mausoleum tribunes, GUM arcade, St. Basil's & parade convoy cover.",
+			"scene_path": "res://scenes/maps/map_red_square.tscn",
+		},
+		{
+			"id": "poolrooms",
+			"name": "Basseyn (Poolrooms)",
+			"size_tag": "HUGE 3-FLOOR",
+			"subtitle": "Liminal 3-story Soviet indoor swimming pool complex with flooded basins, tiled arches, skybridges & 10 stairs.",
+			"scene_path": "res://scenes/maps/map_poolrooms.tscn",
+		},
+		{
+			"id": "metro",
+			"name": "Metro (Soviet Station)",
+			"size_tag": "HUGE (2.5X)",
+			"subtitle": "Grand Stalinist underground metro station with marble arches, enterable Soviet trains, overpass, tunnels & escalators.",
+			"scene_path": "res://scenes/maps/map_metro.tscn",
+		},
 	]
